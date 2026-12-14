@@ -223,6 +223,12 @@ async def test_reconfigure_shows_an_error_for_a_bad_password(env):
     assert entry.data["password"] != "bad"
 
 
+def test_sensor_platform_does_not_limit_parallel_updates():
+    from custom_components.forsyningonline import sensor
+
+    assert sensor.PARALLEL_UPDATES == 0
+
+
 async def test_options_flow_saves_the_price_and_reloads(env):
     entry = await _add_entry(env)
     result = await env.config_entries.options.async_init(entry.entry_id)
