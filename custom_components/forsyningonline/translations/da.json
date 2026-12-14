@@ -16,6 +16,14 @@
         "data": {
           "password": "Adgangskode"
         }
+      },
+      "reconfigure": {
+        "title": "Ændr login",
+        "description": "Ændr brugernavn eller adgangskode til din forsyningonline.dk-konto. Den importerede historik bevares.",
+        "data": {
+          "username": "Brugernavn",
+          "password": "Adgangskode"
+        }
       }
     },
     "error": {
@@ -24,7 +32,8 @@
     },
     "abort": {
       "already_configured": "Denne konto er allerede sat op.",
-      "reauth_successful": "Adgangskoden er opdateret."
+      "reauth_successful": "Adgangskoden er opdateret.",
+      "reconfigure_successful": "Login opdateret."
     }
   },
   "options": {

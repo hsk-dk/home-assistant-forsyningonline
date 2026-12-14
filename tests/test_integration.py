@@ -168,6 +168,61 @@ async def test_a_rejected_login_starts_reauth_and_a_new_password_fixes_it(env):
     assert entry.data["password"] == "new-secret"
 
 
+async def test_reconfigure_changes_the_password(env):
+    entry = await _add_entry(env)
+    result = await entry.start_reconfigure_flow(env)
+    assert result["type"] is FlowResultType.FORM
+    result = await env.config_entries.flow.async_configure(
+        result["flow_id"], {"username": "u", "password": "new-secret"}
+    )
+    await env.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data["password"] == "new-secret"
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_reconfigure_can_change_the_username(env):
+    entry = await _add_entry(env)
+    result = await entry.start_reconfigure_flow(env)
+    result = await env.config_entries.flow.async_configure(
+        result["flow_id"], {"username": "New.User@example.com", "password": "pw"}
+    )
+    await env.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data["username"] == "New.User@example.com"
+    assert entry.unique_id == "new.user@example.com"
+    assert entry.title == "Forsyning Online (New.User@example.com)"
+
+
+async def test_reconfigure_refuses_an_account_that_is_already_set_up(env):
+    entry = await _add_entry(env)
+    other = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="other@example.com",
+        data={"username": "other@example.com", "password": "x", "backfill_days": 5},
+    )
+    other.add_to_hass(env)
+    result = await entry.start_reconfigure_flow(env)
+    result = await env.config_entries.flow.async_configure(
+        result["flow_id"], {"username": "Other@example.com", "password": "pw"}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data["username"] == "u"
+
+
+async def test_reconfigure_shows_an_error_for_a_bad_password(env):
+    entry = await _add_entry(env)
+    result = await entry.start_reconfigure_flow(env)
+    result = await env.config_entries.flow.async_configure(
+        result["flow_id"], {"username": "u", "password": "bad"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_auth"}
+    assert entry.data["password"] != "bad"
+
+
 async def test_options_flow_saves_the_price_and_reloads(env):
     entry = await _add_entry(env)
     result = await env.config_entries.options.async_init(entry.entry_id)

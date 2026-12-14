@@ -78,6 +78,13 @@ leak, say) and is kept. The import runs in the background: the action returns at
 imported period are replaced, and the cost statistic is rebuilt when a price
 is set. Note that the rebuilt period is priced at the *current* price.
 
+## Changing the login
+
+To change the username or password without losing the imported history, use
+the integration's three-dot menu → **Reconfigure**. The new login is checked
+against the portal before it is saved. If you only need a new password after the
+portal rejected the old one, Home Assistant asks for it by itself (reauth).
+
 ## How it works
 
 The portal's token is only valid for about 15 minutes, so the integration logs

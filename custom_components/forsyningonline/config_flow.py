@@ -115,6 +115,46 @@ class ForsyningOnlineConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the login without removing the entry (keeps the history)."""
+        errors: dict[str, str] = {}
+        entry = self._get_reconfigure_entry()
+        username = entry.data[CONF_USERNAME]
+        if user_input is not None:
+            username = user_input[CONF_USERNAME].strip()
+            unique_id = username.lower()
+            if any(
+                other.unique_id == unique_id
+                for other in self._async_current_entries()
+                if other.entry_id != entry.entry_id
+            ):
+                return self.async_abort(reason="already_configured")
+            error = await self._validate(username, user_input[CONF_PASSWORD])
+            if error is None:
+                return self.async_update_reload_and_abort(
+                    entry,
+                    unique_id=unique_id,
+                    title=f"Forsyning Online ({username})",
+                    data_updates={
+                        CONF_USERNAME: username,
+                        CONF_PASSWORD: user_input[CONF_PASSWORD],
+                    },
+                )
+            errors["base"] = error
+
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_USERNAME, default=username): str,
+                    vol.Required(CONF_PASSWORD): str,
+                }
+            ),
+            errors=errors,
+        )
+
     @staticmethod
     @callback
     def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
