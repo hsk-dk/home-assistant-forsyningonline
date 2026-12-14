@@ -122,6 +122,35 @@ def parse_hourly(
 _YEAR_RE = re.compile(r"^(\d{4})$")
 
 
+_DAY_RE = re.compile(r"^(\d{1,2})$")
+
+
+def parse_daily(payload: str | dict | list) -> dict[int, float]:
+    """Return ``{day_of_month: cubic_metres}`` from the portal's day view.
+
+    Raises ParseError when no daily chart is present.
+    """
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except ValueError as err:
+            raise ParseError(f"Response is not JSON: {err}") from err
+
+    for data in _iter_chart_data(payload):
+        days: dict[int, float] = {}
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            match = _DAY_RE.match(str(item.get("name", "")).strip())
+            value = _to_float(item.get("value"))
+            if match is not None and value is not None and 1 <= int(match.group(1)) <= 31:
+                days[int(match.group(1))] = value
+        if days:
+            return days
+
+    raise ParseError("No daily chart data found in response")
+
+
 def parse_yearly(payload: str | dict | list) -> dict[int, float]:
     """Return ``{year: cubic_metres}`` from the portal's yearly chart.
 

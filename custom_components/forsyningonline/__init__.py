@@ -22,10 +22,12 @@ from homeassistant.util import dt as dt_util
 from .api import ForsyningOnlineClient
 from .const import (
     ATTR_DAYS,
+    ATTR_MONTHS_BACK,
     CONF_PAGE_ID,
     DEFAULT_PAGE_ID,
     DOMAIN,
     MAX_HISTORY_DAYS,
+    SERVICE_COMPARE_TOTALS,
     SERVICE_EXPLORE_PORTAL,
     SERVICE_IMPORT_HISTORY,
 )
@@ -63,6 +65,27 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 await entry.runtime_data.async_explore_portal(day) for entry in entries
             ],
         }
+
+    async def _compare_totals(call: ServiceCall) -> ServiceResponse:
+        entries = hass.config_entries.async_loaded_entries(DOMAIN)
+        if not entries:
+            raise ServiceValidationError("Forsyning Online is not set up")
+        return {
+            "accounts": [
+                await entry.runtime_data.async_compare_totals(call.data[ATTR_MONTHS_BACK])
+                for entry in entries
+            ]
+        }
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_COMPARE_TOTALS,
+        _compare_totals,
+        schema=vol.Schema(
+            {vol.Optional(ATTR_MONTHS_BACK, default=0): vol.All(vol.Coerce(int), vol.Range(min=0, max=12))}
+        ),
+        supports_response=SupportsResponse.ONLY,
+    )
 
     hass.services.async_register(
         DOMAIN,

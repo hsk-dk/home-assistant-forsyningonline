@@ -273,3 +273,27 @@ def test_texts_are_deduplicated_bounded_and_never_raise():
     assert long[0]["text"].endswith("...") and len(long[0]["text"]) == 83
     assert parser.collect_texts("not json") == []
     assert parser.collect_texts(None) == []
+
+
+# -- daily view ----------------------------------------------------------------
+
+
+def test_parse_daily_reads_the_day_chart_with_danish_numbers():
+    payload = {
+        "elementType": 6,
+        "data": [
+            {"name": "1", "value": "0,3"},
+            {"name": "2", "value": 0.313},
+            {"name": "31", "value": 0},
+        ],
+    }
+    assert parser.parse_daily(payload) == {1: 0.3, 2: 0.313, 31: 0.0}
+
+
+def test_parse_daily_ignores_hour_and_year_charts():
+    with pytest.raises(parser.ParseError):
+        parser.parse_daily(_response())
+    with pytest.raises(parser.ParseError):
+        parser.parse_daily(
+            {"elementType": 6, "data": [{"name": "2026", "value": 120.3}]}
+        )
