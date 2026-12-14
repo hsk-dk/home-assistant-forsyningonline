@@ -130,18 +130,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
+          # Immutable releases reject uploads once published, so the asset is
+          # attached while the release is still a draft and published last.
           if [ "$NOTES_SOURCE" = "draft" ]; then
-            # Turn the Release Drafter draft into the real release.
+            # Reuse the Release Drafter draft (kept as a draft for now).
             gh release edit "$DRAFT_TAG" --tag "$TAG" --title "$TAG" \
-              --notes-file notes.md --draft=false --prerelease="$PRERELEASE"
+              --notes-file notes.md --draft=true
           elif [ "$NOTES_SOURCE" = "custom" ]; then
-            gh release create "$TAG" --verify-tag --title "$TAG" \
-              --notes-file notes.md --prerelease="$PRERELEASE"
+            gh release create "$TAG" --verify-tag --draft --title "$TAG" \
+              --notes-file notes.md
           else
-            gh release create "$TAG" --verify-tag --title "$TAG" \
-              --generate-notes --prerelease="$PRERELEASE"
+            gh release create "$TAG" --verify-tag --draft --title "$TAG" \
+              --generate-notes
           fi
           gh release upload "$TAG" "$COMPONENT.zip" --clobber
+          gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE"
           URL=$(gh release view "$TAG" --json url --jq .url)
           {
             echo "### Release $TAG published"
