@@ -133,6 +133,17 @@ the HTTP status and what the integration made of it). No value, name or
 address is copied, so the file can be attached to an issue. If the portal
 changes its format, this shows what it looks like now.
 
+### Exploring the portal
+
+The portal has more views than the integration uses. To see what it offers
+(other meters, views, texts) run **Forsyning Online: Explore portal**
+(Developer tools → Actions → `forsyningonline.explore_portal`, tick "Return
+response"). It asks the usage page for the views hour, day, month and year for
+yesterday and shows the page's own texts (such as the options of the filter)
+and the structure of each answer. Nothing is saved. Ids, e-mail addresses and
+long numbers are masked, but read the result before you share it. A view the
+portal refuses is reported as an error, not as a failure of the integration.
+
 ## Development
 
 ```

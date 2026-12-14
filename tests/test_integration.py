@@ -14,7 +14,7 @@ pytest.importorskip("pytest_homeassistant_custom_component")
 import voluptuous as vol
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
@@ -57,6 +57,11 @@ class FakeClient:
             raise ForsyningOnlineAuthError("wrong password")
         if self.username == "down":
             raise ForsyningOnlineError("cannot reach")
+
+    async def async_explore(self, day):
+        if self.username == "explore-fails":
+            raise ForsyningOnlineError("down")
+        return {"hour": {"structure": {"json": True}, "texts": [{"path": "a", "text": "Totalt"}]}}
 
     async def async_get_day_series(self, day, *, drop_placeholder=True):
         if self.fail_auth:
@@ -321,6 +326,25 @@ async def test_import_history_rejected_login_starts_reauth(env):
     await entry.runtime_data.history_task
     flows = env.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert any(f["context"]["source"] == SOURCE_REAUTH for f in flows)
+
+
+async def test_explore_portal_returns_what_the_portal_answers(env):
+    await _add_entry(env)
+    response = await env.services.async_call(
+        DOMAIN, "explore_portal", {}, blocking=True, return_response=True
+    )
+    assert response["day"] == "2026-11-21"
+    assert response["accounts"][0]["hour"]["texts"][0]["text"] == "Totalt"
+    assert "before sharing" in response["note"]
+
+
+async def test_explore_portal_reports_a_portal_that_is_down(env):
+    entry = await _add_entry(env)
+    entry.runtime_data._client.username = "explore-fails"
+    with pytest.raises(HomeAssistantError):
+        await env.services.async_call(
+            DOMAIN, "explore_portal", {}, blocking=True, return_response=True
+        )
 
 
 async def test_import_history_action_refuses_nonsense_days(env):

@@ -77,6 +77,10 @@
           "description": "Hvor mange dage tilbage der skal importeres. Portalen har kun timedata fra 25. februar 2025; ældre dage springes over."
         }
       }
+    },
+    "explore_portal": {
+      "name": "Udforsk portalen",
+      "description": "Spørger portalens forbrugsside om visningerne time, dag, måned og år og returnerer svaret: sidens egne tekster (fx filterets valgmuligheder) og strukturen. Intet gemmes. Læs resultatet igennem, før du deler det."
     }
   }
 }

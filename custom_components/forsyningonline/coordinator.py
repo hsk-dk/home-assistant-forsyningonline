@@ -19,7 +19,11 @@ from homeassistant.components.recorder.statistics import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfVolume
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed, ServiceValidationError
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    HomeAssistantError,
+    ServiceValidationError,
+)
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -214,6 +218,13 @@ class ForsyningOnlineCoordinator(DataUpdateCoordinator[UsageData]):
     def portal_structure(self) -> dict:
         """Shape of the portal's latest answers (no values), for diagnostics."""
         return self._client.structure
+
+    async def async_explore_portal(self, day: date) -> dict:
+        """Describe what the portal answers for several view scopes."""
+        try:
+            return await self._client.async_explore(day)
+        except ForsyningOnlineError as err:
+            raise HomeAssistantError(f"Could not explore the portal: {err}") from err
 
     # -- statistics helpers -------------------------------------------------
 

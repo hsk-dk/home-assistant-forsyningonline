@@ -225,3 +225,51 @@ def test_structure_is_bounded_and_never_raises():
 
     assert parser.describe_structure(None)["json"] is True
     assert parser.describe_structure(12.5)["json"] is True
+
+
+def test_texts_keep_the_labels_but_not_the_measurements():
+    payload = {
+        "elementType": 9,
+        "sections": [
+            {
+                "elementType": 8,
+                "header": "Afgrænsning af visning",
+                "content": [
+                    {"elementType": 5, "label": "Måler", "options": ["Totalt forbrug", "Have"]},
+                    {"elementType": 6, "data": [{"name": "12:00", "value": "0,026"}]},
+                ],
+            }
+        ],
+    }
+    texts = parser.collect_texts(payload)
+    flat = {(t["path"], t["text"]) for t in texts}
+    assert ("sections[].header", "Afgrænsning af visning") in flat
+    assert ("sections[].content[].label", "Måler") in flat
+    assert ("sections[].content[].options[]", "Totalt forbrug") in flat
+    assert "12:00" not in str(texts) and "0,026" not in str(texts)
+
+
+def test_texts_mask_ids_numbers_and_emails():
+    texts = parser.collect_texts(
+        {
+            "id": "12345678-1234-1234-1234-123456789abc",
+            "meter": "Måler 12345678",
+            "mail": "hans@example.com",
+            "year": "2026",
+        }
+    )
+    values = {t["path"]: t["text"] for t in texts}
+    assert values["id"] == "<id>"
+    assert values["meter"] == "Måler <number>"
+    assert values["mail"] == "<email>"
+    assert values["year"] == "2026"  # short numbers are kept
+
+
+def test_texts_are_deduplicated_bounded_and_never_raise():
+    texts = parser.collect_texts({"items": ["a"] * 50 + [f"t{i}" for i in range(500)]})
+    assert len(texts) == 200
+    assert len([t for t in texts if t["text"] == "a"]) == 1
+    long = parser.collect_texts({"x": "y" * 500})
+    assert long[0]["text"].endswith("...") and len(long[0]["text"]) == 83
+    assert parser.collect_texts("not json") == []
+    assert parser.collect_texts(None) == []

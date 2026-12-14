@@ -14,6 +14,7 @@ import aiohttp
 from .const import API_BASE_URL, DEFAULT_METER, DEFAULT_PAGE_ID
 from .parser import (
     ParseError,
+    collect_texts,
     describe_structure,
     parse_hourly_series,
     parse_yearly,
@@ -192,7 +193,9 @@ class ForsyningOnlineClient:
 
     # -- data ---------------------------------------------------------------
 
-    async def _post_page(self, day: date, scope: str = "hour") -> str:
+    async def _post_page(
+        self, day: date, scope: str = "hour", *, record: bool = True
+    ) -> str:
         status, text = await self._request(
             "POST",
             "/relay/page",
@@ -209,13 +212,14 @@ class ForsyningOnlineClient:
             },
             what="data request",
         )
-        if status != 200:
+        if record and status != 200:
             self._note(scope, http_status=status)
         if status in (401, 403):
             raise ForsyningOnlineAuthError(f"Token refused (HTTP {status})")
         if status != 200:
             raise ForsyningOnlineError(f"Data request failed (HTTP {status})")
-        self._note(scope, http_status=status, **describe_structure(text))
+        if record:
+            self._note(scope, http_status=status, **describe_structure(text))
         return text
 
     async def async_get_day_series(
@@ -267,3 +271,31 @@ class ForsyningOnlineClient:
             raise ForsyningOnlineNoDataError(str(err)) from err
         self.structure["year"]["result"] = f"ok: {len(years)} years"
         return years
+
+    async def async_explore(
+        self, day: date, scopes: tuple[str, ...] = ("hour", "day", "month", "year")
+    ) -> dict[str, Any]:
+        """Ask the usage page for several view scopes and describe the answers.
+
+        For the explore_portal action. The view scopes other than "hour" and
+        "year" are guesses, so a refused one is reported, not raised.
+        """
+        results: dict[str, Any] = {}
+        async with self._lock:
+            if self._token is None or _monotonic() >= self._token_expires:
+                await self.async_login()
+            for scope in scopes:
+                try:
+                    try:
+                        text = await self._post_page(day, scope, record=False)
+                    except ForsyningOnlineAuthError:
+                        await self.async_login()
+                        text = await self._post_page(day, scope, record=False)
+                except ForsyningOnlineError as err:
+                    results[scope] = {"error": str(err)}
+                    continue
+                results[scope] = {
+                    "structure": describe_structure(text),
+                    "texts": collect_texts(text),
+                }
+        return results

@@ -280,3 +280,67 @@ def describe_structure(payload: str | dict | list) -> dict[str, Any]:
         }
     except Exception as err:  # diagnostics must never break an update
         return {"error": type(err).__name__}
+
+
+# -- texts for exploring the portal ---------------------------------------
+#
+# Used only by the explore_portal action, which the user starts and reads
+# themselves. Unlike the diagnostics structure this keeps the portal's texts
+# (labels, headers, the options of the filter), so ids and long numbers are
+# masked and the user is told to read the result before sharing it.
+
+_UUID_RE = re.compile(
+    r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+)
+_LONG_NUMBER_RE = re.compile(r"\d{6,}")
+_EMAIL_RE = re.compile(r"[^\s@]+@[^\s@]+\.[^\s@]+")
+_MAX_TEXTS = 200
+_MAX_TEXT_LENGTH = 80
+
+
+def _mask(text: str) -> str:
+    text = _UUID_RE.sub("<id>", text)
+    text = _EMAIL_RE.sub("<email>", text)
+    text = _LONG_NUMBER_RE.sub("<number>", text)
+    return text if len(text) <= _MAX_TEXT_LENGTH else text[:_MAX_TEXT_LENGTH] + "..."
+
+
+def collect_texts(payload: str | dict | list) -> list[dict[str, str]]:
+    """Return ``[{"path": ..., "text": ...}]`` for the portal's own texts.
+
+    Chart data (the measured values) is skipped, ids and long numbers are
+    masked, and the list is deduplicated and bounded. Never raises.
+    """
+    try:
+        if isinstance(payload, str):
+            payload = json.loads(payload)
+    except ValueError:
+        return []
+
+    found: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+
+    def walk(node: Any, path: str, depth: int) -> None:
+        if len(found) >= _MAX_TEXTS or depth > _MAX_DEPTH:
+            return
+        if isinstance(node, dict):
+            is_chart = node.get("elementType") == 6
+            for key, child in node.items():
+                if is_chart and key == "data":
+                    continue
+                name = key if isinstance(key, str) and _KEY_RE.match(key) else "<key>"
+                walk(child, f"{path}.{name}" if path else name, depth + 1)
+        elif isinstance(node, list):
+            for child in node:
+                walk(child, f"{path}[]", depth + 1)
+        elif isinstance(node, str) and node.strip():
+            entry = (path, _mask(node.strip()))
+            if entry not in seen:
+                seen.add(entry)
+                found.append({"path": entry[0], "text": entry[1]})
+
+    try:
+        walk(payload, "", 0)
+    except Exception:  # exploring must never break anything
+        return found
+    return found
