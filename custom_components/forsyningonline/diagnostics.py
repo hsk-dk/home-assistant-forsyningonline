@@ -41,5 +41,14 @@ async def async_get_config_entry_diagnostics(
             if data.last_hour_start
             else None,
             "year_total": data.year_total,
+            "today_trailing_zero_hours": data.today_trailing_zero_hours,
+            "yesterday_trailing_zero_hours": data.yesterday_trailing_zero_hours,
+            "last_usage_end": data.last_usage_end.isoformat()
+            if data.last_usage_end
+            else None,
+            "last_late_delivery": data.last_late_delivery.isoformat()
+            if data.last_late_delivery
+            else None,
+            "late_hours": data.late_hours,
         },
     }

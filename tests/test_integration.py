@@ -111,6 +111,7 @@ async def test_setup_creates_the_sensors_and_unloads(env):
         "sensor.forsyning_online_water_used_yesterday": "2.4",
         "sensor.forsyning_online_water_used_this_year": "123.456",
         "sensor.forsyning_online_water_used_last_hour": "0.1",
+        "sensor.forsyning_online_last_water_usage": "2026-11-22T12:00:00+00:00",
     }
 
     assert await env.config_entries.async_unload(entry.entry_id)
@@ -145,6 +146,17 @@ async def test_config_flow_shows_login_errors(env, username, password, error):
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": error}
+
+
+async def test_sensors_expose_trailing_zero_hours_and_late_deliveries(env):
+    await _add_entry(env)
+    today = env.states.get("sensor.forsyning_online_water_used_today")
+    yesterday = env.states.get("sensor.forsyning_online_water_used_yesterday")
+    assert today.attributes["trailing_zero_hours"] == 0
+    assert yesterday.attributes["trailing_zero_hours"] == 0
+    last_usage = env.states.get("sensor.forsyning_online_last_water_usage")
+    assert last_usage.attributes.get("device_class") == "timestamp"
+    assert "last_late_delivery" not in last_usage.attributes
 
 
 async def test_a_rejected_login_starts_reauth_and_a_new_password_fixes_it(env):

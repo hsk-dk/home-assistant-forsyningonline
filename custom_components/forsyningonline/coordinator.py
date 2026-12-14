@@ -54,6 +54,10 @@ CHUNK_DAYS = 7
 PLACEHOLDER_MIN_AGE_DAYS = 3
 # How far back to look for the cumulative sum an import continues from.
 SUM_LOOKBACK = timedelta(days=30)
+# An hour counts as delivered late when it was still 0 at the previous update
+# even though it had ended more than this long before (hours normally arrive
+# about half an hour after they end).
+LATE_DELIVERY_AFTER = timedelta(hours=2)
 
 
 @dataclass
@@ -65,6 +69,15 @@ class UsageData:
     last_hour: float | None
     last_hour_start: datetime | None
     year_total: float | None = None
+    # Consecutive 0-usage hours at the end of the day. The portal fills hours
+    # it has not delivered yet with 0, so a high number means "quiet or late".
+    today_trailing_zero_hours: int | None = None
+    yesterday_trailing_zero_hours: int | None = None
+    # End of the newest hour with usage, and the last time hours that were 0
+    # turned out to have usage after all (a late delivery by the portal).
+    last_usage_end: datetime | None = None
+    last_late_delivery: datetime | None = None
+    late_hours: int | None = None
 
 
 def _utc_start(value: float | datetime) -> datetime:
@@ -110,6 +123,28 @@ def _hour_deltas(
                 continue
             deltas[start] = value
     return sorted(deltas.items())
+
+
+def _trailing_zero_hours(
+    day: date,
+    per_day: dict[date, list[tuple[int, float]]],
+    tz: tzinfo,
+    now_utc: datetime,
+) -> int | None:
+    """Number of 0-usage hours at the end of ``day`` (None without any hours).
+
+    For today this stops at the current hour. Uses the UTC-ordered hours, so
+    days with 23 or 25 hours are counted correctly.
+    """
+    ordered = _hour_deltas([day], per_day, tz, now_utc)
+    if not ordered:
+        return None
+    count = 0
+    for _, value in reversed(ordered):
+        if value > 0:
+            break
+        count += 1
+    return count
 
 
 def _metadata(
@@ -169,6 +204,11 @@ class ForsyningOnlineCoordinator(DataUpdateCoordinator[UsageData]):
         self.cost_statistic_id = f"{DOMAIN}:{COST_STATISTIC_ID_SUFFIX}"
         self._import_lock = Lock()
         self.history_task: asyncio.Task[None] | None = None
+        # What the previous update saw, to spot hours the portal delivers late.
+        self._previous_hours: dict[datetime, float] | None = None
+        self._previous_fetch: datetime | None = None
+        self._last_usage_end: datetime | None = None
+        self._last_late: tuple[datetime, int] | None = None
 
     # -- statistics helpers -------------------------------------------------
 
@@ -455,10 +495,55 @@ class ForsyningOnlineCoordinator(DataUpdateCoordinator[UsageData]):
         except ForsyningOnlineError as err:
             _LOGGER.debug("Could not fetch yearly usage: %s", err)
 
+        now_utc = dt_util.utcnow()
+        self._track_delivery([yesterday, today], per_day, tz, now_utc)
+
         return UsageData(
             year_total=year_total,
             today=day_total(today),
             yesterday=day_total(yesterday),
             last_hour=latest[1] if latest else None,
             last_hour_start=latest[0] if latest else None,
+            today_trailing_zero_hours=_trailing_zero_hours(
+                today, per_day, tz, now_utc
+            ),
+            yesterday_trailing_zero_hours=_trailing_zero_hours(
+                yesterday, per_day, tz, now_utc
+            ),
+            last_usage_end=self._last_usage_end,
+            last_late_delivery=self._last_late[0] if self._last_late else None,
+            late_hours=self._last_late[1] if self._last_late else None,
         )
+
+    def _track_delivery(
+        self,
+        days: list[date],
+        per_day: dict[date, list[tuple[int, float]]],
+        tz: tzinfo,
+        now_utc: datetime,
+    ) -> None:
+        """Remember the newest hour with usage and spot late deliveries."""
+        current = dict(_hour_deltas(days, per_day, tz, now_utc))
+        used = [start for start, value in current.items() if value > 0]
+        if used:
+            end = max(used) + timedelta(hours=1)
+            if self._last_usage_end is None or end > self._last_usage_end:
+                self._last_usage_end = end
+
+        if self._previous_hours is not None and self._previous_fetch is not None:
+            late = [
+                start
+                for start, value in current.items()
+                if value > 0
+                and self._previous_hours.get(start) == 0
+                and self._previous_fetch >= start + LATE_DELIVERY_AFTER
+            ]
+            if late:
+                self._last_late = (now_utc, len(late))
+                _LOGGER.debug(
+                    "Portal delivered %d hours late: %s",
+                    len(late),
+                    ", ".join(sorted(h.isoformat() for h in late)),
+                )
+        self._previous_hours = current
+        self._previous_fetch = now_utc

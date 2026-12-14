@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -12,7 +13,7 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import UnitOfVolume
+from homeassistant.const import EntityCategory, UnitOfVolume
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -30,7 +31,7 @@ PARALLEL_UPDATES = 0
 class ForsyningOnlineSensorDescription(SensorEntityDescription):
     """Sensor description with a value getter."""
 
-    value_fn: Callable[[UsageData], float | None]
+    value_fn: Callable[[UsageData], float | datetime | None]
 
 
 SENSORS: tuple[ForsyningOnlineSensorDescription, ...] = (
@@ -70,6 +71,13 @@ SENSORS: tuple[ForsyningOnlineSensorDescription, ...] = (
         suggested_display_precision=3,
         value_fn=lambda d: d.last_hour,
     ),
+    ForsyningOnlineSensorDescription(
+        key="last_usage",
+        translation_key="last_usage",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda d: d.last_usage_end,
+    ),
 )
 
 
@@ -108,12 +116,21 @@ class ForsyningOnlineSensor(CoordinatorEntity[ForsyningOnlineCoordinator], Senso
         )
 
     @property
-    def native_value(self) -> float | None:
+    def native_value(self) -> float | datetime | None:
         return self.entity_description.value_fn(self.coordinator.data)
 
     @property
-    def extra_state_attributes(self) -> dict[str, str] | None:
-        start: datetime | None = self.coordinator.data.last_hour_start
-        if self.entity_description.key == "last_hour" and start is not None:
-            return {"hour_start": start.isoformat()}
-        return None
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        data = self.coordinator.data
+        attributes: dict[str, Any] = {}
+        match self.entity_description.key:
+            case "last_hour" if data.last_hour_start is not None:
+                attributes["hour_start"] = data.last_hour_start.isoformat()
+            case "today" if data.today_trailing_zero_hours is not None:
+                attributes["trailing_zero_hours"] = data.today_trailing_zero_hours
+            case "yesterday" if data.yesterday_trailing_zero_hours is not None:
+                attributes["trailing_zero_hours"] = data.yesterday_trailing_zero_hours
+            case "last_usage" if data.last_late_delivery is not None:
+                attributes["last_late_delivery"] = data.last_late_delivery.isoformat()
+                attributes["late_hours"] = data.late_hours
+        return attributes or None
