@@ -151,6 +151,48 @@ def _trailing_zero_hours(
     return count
 
 
+def _compare_rows(
+    day_totals: dict[int, float],
+    per_day: dict[date, list[tuple[int, float]]],
+    first: date,
+    last: date,
+) -> list[dict]:
+    """Per day: the portal's day total next to the sum of its hourly values.
+
+    ``shifted_sum`` tests the idea that the hour labels are off by one: hours
+    1..23 of the day plus hour 0 of the next day.
+    """
+    rows: list[dict] = []
+    day = first
+    while day <= last:
+        series = per_day.get(day)
+        total = day_totals.get(day.day)
+        row: dict = {
+            "date": day.isoformat(),
+            "day_view": None if total is None else round(total, 3),
+            "hourly_sum": None,
+            "difference": None,
+            "hours": 0,
+            "zero_hours": 0,
+            "shifted_sum": None,
+        }
+        if series:
+            hourly = sum(value for _, value in series)
+            row["hourly_sum"] = round(hourly, 3)
+            row["hours"] = len(series)
+            row["zero_hours"] = sum(1 for _, value in series if value == 0)
+            if total is not None:
+                row["difference"] = round(total - hourly, 3)
+            following = per_day.get(day + timedelta(days=1))
+            if following:
+                row["shifted_sum"] = round(
+                    sum(value for _, value in series[1:]) + following[0][1], 3
+                )
+        rows.append(row)
+        day += timedelta(days=1)
+    return rows
+
+
 def _metadata(
     name: str,
     statistic_id: str,
@@ -225,6 +267,42 @@ class ForsyningOnlineCoordinator(DataUpdateCoordinator[UsageData]):
             return await self._client.async_explore(day)
         except ForsyningOnlineError as err:
             raise HomeAssistantError(f"Could not explore the portal: {err}") from err
+
+    async def async_compare_totals(self, months_back: int) -> dict:
+        """Compare the portal's day view with the sum of its hourly values."""
+        today = dt_util.now().date()
+        month_start = today.replace(day=1)
+        for _ in range(months_back):
+            month_start = (month_start - timedelta(days=1)).replace(day=1)
+        next_month = (month_start + timedelta(days=32)).replace(day=1)
+        last = min(next_month - timedelta(days=1), today)
+        try:
+            day_totals = await self._client.async_get_month_days(month_start)
+            per_day: dict[date, list[tuple[int, float]]] = {}
+            # One day beyond the month, for the shifted sum of the last day.
+            day = month_start
+            while day <= min(last + timedelta(days=1), today):
+                try:
+                    per_day[day] = await self._client.async_get_day_series(day)
+                except ForsyningOnlineNoDataError:
+                    pass
+                await asyncio.sleep(0.3)
+                day += timedelta(days=1)
+        except ForsyningOnlineError as err:
+            raise HomeAssistantError(f"Could not compare the totals: {err}") from err
+
+        rows = _compare_rows(day_totals, per_day, month_start, last)
+        both = [r for r in rows if r["difference"] is not None]
+        day_sum = round(sum(r["day_view"] for r in both), 3)
+        hour_sum = round(sum(r["hourly_sum"] for r in both), 3)
+        return {
+            "month": month_start.strftime("%Y-%m"),
+            "days_compared": len(both),
+            "day_view_total": day_sum,
+            "hourly_total": hour_sum,
+            "hourly_as_share_of_day_view": round(hour_sum / day_sum, 3) if day_sum else None,
+            "rows": rows,
+        }
 
     # -- statistics helpers -------------------------------------------------
 

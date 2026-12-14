@@ -50,6 +50,9 @@ class FakeClient:
         self.calls = []
         self.drop_flags = {}
 
+    async def async_get_month_days(self, day):
+        return getattr(self, "month_totals", {})
+
     async def async_get_years(self, first_year):
         return {first_year: 12.5}
 
@@ -454,3 +457,48 @@ async def test_the_hour_that_just_ended_is_not_a_late_delivery(setup, freezer):
     client.data = {date(2026, 11, 22): [(12, 0.1), (13, 0.05), (14, 0.0)]}
     data = await coordinator._async_update_data()
     assert data.last_late_delivery is None
+
+
+# -- hourly sum against the portal's day view (#19) -------------------------
+
+
+def test_compare_rows_puts_the_day_total_next_to_the_hourly_sum():
+    per_day = {
+        date(2026, 12, 1): [(0, 0.1), (1, 0.0), (2, 0.2)],
+        date(2026, 12, 2): [(0, 0.5), (1, 0.0)],
+    }
+    rows = coordinator_module._compare_rows(
+        {1: 0.5, 2: 0.4, 3: 0.2}, per_day, date(2026, 12, 1), date(2026, 12, 3)
+    )
+    first, second, third = rows
+    assert first["day_view"] == 0.5 and first["hourly_sum"] == pytest.approx(0.3)
+    assert first["difference"] == pytest.approx(0.2)
+    assert first["hours"] == 3 and first["zero_hours"] == 1
+    # Hours 1..2 of the 1st plus hour 0 of the 2nd.
+    assert first["shifted_sum"] == pytest.approx(0.2 + 0.5)
+    assert second["shifted_sum"] is None  # the 3rd has no hourly data
+    assert third["hourly_sum"] is None and third["difference"] is None
+    assert third["day_view"] == 0.2
+
+
+async def test_compare_totals_reports_the_month_so_far(setup):
+    coordinator, client = setup(DATA)
+    client.month_totals = {20: 2.0, 21: 6.0, 22: 9.0}
+    result = await coordinator.async_compare_totals(0)
+
+    assert result["month"] == "2026-11"
+    assert result["days_compared"] == 3
+    assert result["day_view_total"] == pytest.approx(17.0)
+    assert result["hourly_total"] == pytest.approx(1.0 + 5.0 + 9.5)  # 20th has 23:00 only
+    assert result["rows"][-1]["date"] == "2026-11-22"
+    assert result["hourly_as_share_of_day_view"] == pytest.approx(15.5 / 17.0, abs=1e-3)
+
+
+async def test_compare_totals_for_an_earlier_month_has_no_hourly_data(setup):
+    coordinator, client = setup(DATA)
+    client.month_totals = {1: 0.4}
+    result = await coordinator.async_compare_totals(1)
+    assert result["month"] == "2026-10"
+    assert result["days_compared"] == 0
+    assert result["hourly_as_share_of_day_view"] is None
+    assert result["rows"][0]["day_view"] == 0.4

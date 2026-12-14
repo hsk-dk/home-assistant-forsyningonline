@@ -58,6 +58,9 @@ class FakeClient:
         if self.username == "down":
             raise ForsyningOnlineError("cannot reach")
 
+    async def async_get_month_days(self, day):
+        return {20: 2.0, 21: 2.4, 22: 1.3}
+
     async def async_explore(self, day):
         if self.username == "explore-fails":
             raise ForsyningOnlineError("down")
@@ -345,6 +348,17 @@ async def test_explore_portal_reports_a_portal_that_is_down(env):
         await env.services.async_call(
             DOMAIN, "explore_portal", {}, blocking=True, return_response=True
         )
+
+
+async def test_compare_portal_totals_returns_the_table(env):
+    await _add_entry(env)
+    response = await env.services.async_call(
+        DOMAIN, "compare_portal_totals", {}, blocking=True, return_response=True
+    )
+    account = response["accounts"][0]
+    assert account["month"] == "2026-11"
+    assert account["days_compared"] == 3
+    assert {r["date"] for r in account["rows"]} >= {"2026-11-21", "2026-11-22"}
 
 
 async def test_import_history_action_refuses_nonsense_days(env):

@@ -81,6 +81,16 @@
     "explore_portal": {
       "name": "Udforsk portalen",
       "description": "Spørger portalens forbrugsside om visningerne time, dag, måned og år og returnerer svaret: sidens egne tekster (fx filterets valgmuligheder) og strukturen. Intet gemmes. Læs resultatet igennem, før du deler det."
+    },
+    "compare_portal_totals": {
+      "name": "Sammenlign portalens totaler",
+      "description": "Sammenligner portalens dagsvisning med summen af dens timeværdier, dag for dag, for én måned, og returnerer tabellen. Intet gemmes.",
+      "fields": {
+        "months_back": {
+          "name": "Måneder tilbage",
+          "description": "0 er den aktuelle måned, 1 måneden før og så videre."
+        }
+      }
     }
   }
 }

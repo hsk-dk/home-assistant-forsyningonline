@@ -72,6 +72,26 @@ def _fake_portal(calls):
         scope = body["option"]["form"]["selectedViewscope"]
         if state.get("refuse_scope") == scope:
             return web.Response(status=500, text="no such view")
+        if scope == "day" and state.get("day_chart"):
+            return web.json_response(
+                {
+                    "elementType": 9,
+                    "sections": [
+                        {
+                            "elementType": 8,
+                            "content": [
+                                {
+                                    "elementType": 6,
+                                    "data": [
+                                        {"name": "1", "value": 0.3},
+                                        {"name": "2", "value": "0,313"},
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                }
+            )
         if not state.get("explore"):
             assert scope == "hour"
         return web.json_response(
@@ -250,3 +270,21 @@ def test_explore_does_not_touch_the_diagnostics_structure():
 
     (before, after), _ = _sync(_run("good", scenario))
     assert before == after
+
+
+def test_month_days_come_from_the_day_view():
+    async def scenario(client, state):
+        state["day_chart"] = True
+        return await client.async_get_month_days(date(2026, 11, 22))
+
+    days, _ = _sync(_run("good", scenario))
+    assert days == {1: pytest.approx(0.3), 2: pytest.approx(0.313)}
+
+
+def test_month_days_without_a_day_chart_is_no_data():
+    async def scenario(client, state):
+        state["explore"] = True  # the fake answers with the hour chart
+        with pytest.raises(api.ForsyningOnlineNoDataError):
+            await client.async_get_month_days(date(2026, 11, 22))
+
+    _sync(_run("good", scenario))

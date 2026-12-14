@@ -81,6 +81,16 @@
     "explore_portal": {
       "name": "Explore portal",
       "description": "Asks the portal's usage page for the views hour, day, month and year and returns what it answers: the page's own texts (such as the options of the filter) and the structure. Nothing is saved. Read the result before you share it."
+    },
+    "compare_portal_totals": {
+      "name": "Compare portal totals",
+      "description": "Compares the portal's day view with the sum of its hourly values, day by day, for one month, and returns the table. Nothing is saved.",
+      "fields": {
+        "months_back": {
+          "name": "Months back",
+          "description": "0 is the current month, 1 the month before, and so on."
+        }
+      }
     }
   }
 }

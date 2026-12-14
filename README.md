@@ -144,6 +144,18 @@ and the structure of each answer. Nothing is saved. Ids, e-mail addresses and
 long numbers are masked, but read the result before you share it. A view the
 portal refuses is reported as an error, not as a failure of the integration.
 
+### Comparing the hourly values with the day view
+
+The portal's day, month and year views agree with each other, but the hourly
+values add up to less (about 13 % in the author's data, see issue #19). To see
+this for your own data run **Forsyning Online: Compare portal totals**
+(`forsyningonline.compare_portal_totals`, tick "Return response"). It reads the
+portal's day view for a month and the hourly values for each of its days, and
+returns for every day the day total, the hourly sum, the difference, the number
+of hours and zero hours, and `shifted_sum` (the hourly sum if the hour labels
+were one hour off). `months_back` picks the month (0 is the current one). It
+makes about one request per day, takes a little while, and saves nothing.
+
 ## Development
 
 ```

@@ -16,6 +16,7 @@ from .parser import (
     ParseError,
     collect_texts,
     describe_structure,
+    parse_daily,
     parse_hourly_series,
     parse_yearly,
 )
@@ -271,6 +272,25 @@ class ForsyningOnlineClient:
             raise ForsyningOnlineNoDataError(str(err)) from err
         self.structure["year"]["result"] = f"ok: {len(years)} years"
         return years
+
+    async def async_get_month_days(self, day: date) -> dict[int, float]:
+        """Return ``{day_of_month: cubic_metres}`` for the month of ``day``.
+
+        This is the portal's own day view, which does not always add up to
+        the hourly values (see the compare_portal_totals action).
+        """
+        async with self._lock:
+            if self._token is None or _monotonic() >= self._token_expires:
+                await self.async_login()
+            try:
+                text = await self._post_page(day, "day", record=False)
+            except ForsyningOnlineAuthError:
+                await self.async_login()
+                text = await self._post_page(day, "day", record=False)
+        try:
+            return parse_daily(text)
+        except ParseError as err:
+            raise ForsyningOnlineNoDataError(str(err)) from err
 
     async def async_explore(
         self, day: date, scopes: tuple[str, ...] = ("hour", "day", "month", "year")

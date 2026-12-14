@@ -28,5 +28,7 @@ DEFAULT_PRICE = 0.0  # 0 = no cost statistic
 
 SERVICE_IMPORT_HISTORY = "import_history"
 SERVICE_EXPLORE_PORTAL = "explore_portal"
+SERVICE_COMPARE_TOTALS = "compare_portal_totals"
+ATTR_MONTHS_BACK = "months_back"
 ATTR_DAYS = "days"
 MAX_HISTORY_DAYS = 1095

@@ -9,3 +9,13 @@ import_history:
           max: 1095
           mode: box
 explore_portal:
+compare_portal_totals:
+  fields:
+    months_back:
+      required: false
+      default: 0
+      selector:
+        number:
+          min: 0
+          max: 12
+          mode: box
