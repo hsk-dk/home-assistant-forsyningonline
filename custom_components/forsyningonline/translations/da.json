@@ -58,7 +58,7 @@
   "services": {
     "import_history": {
       "name": "Importér historik",
-      "description": "Henter timeforbrug for de seneste dage fra portalen og skriver det til statistikken. Eksisterende statistik i perioden erstattes. Det kan tage et par minutter for en lang periode.",
+      "description": "Henter timeforbrug for de seneste dage fra portalen og skriver det til statistikken. Eksisterende statistik i perioden erstattes. Importen kører i baggrunden og kan tage et par minutter for en lang periode; en notifikation fortæller, når den er færdig.",
       "fields": {
         "days": {
           "name": "Antal dage",

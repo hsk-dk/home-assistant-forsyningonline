@@ -8,6 +8,7 @@ from asyncio import Lock
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
 
+from homeassistant.components import persistent_notification
 from homeassistant.components.recorder import get_instance
 from homeassistant.components.recorder.models import StatisticData, StatisticMetaData
 from homeassistant.components.recorder.statistics import (
@@ -18,7 +19,7 @@ from homeassistant.components.recorder.statistics import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import UnitOfVolume
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, ServiceValidationError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -167,6 +168,7 @@ class ForsyningOnlineCoordinator(DataUpdateCoordinator[UsageData]):
         self.statistic_id = f"{DOMAIN}:{STATISTIC_ID_SUFFIX}"
         self.cost_statistic_id = f"{DOMAIN}:{COST_STATISTIC_ID_SUFFIX}"
         self._import_lock = Lock()
+        self.history_task: asyncio.Task[None] | None = None
 
     # -- statistics helpers -------------------------------------------------
 
@@ -301,6 +303,39 @@ class ForsyningOnlineCoordinator(DataUpdateCoordinator[UsageData]):
 
     async def _async_update_data(self) -> UsageData:
         return await self._async_import()
+
+    def async_start_history_import(self, days: int) -> None:
+        """Start a history import in the background and return at once.
+
+        The import can take minutes, so it must not block the action call.
+        The outcome is reported as a persistent notification.
+        """
+        if self.history_task is not None and not self.history_task.done():
+            raise ServiceValidationError("A history import is already running")
+        self.history_task = self._entry.async_create_background_task(
+            self.hass,
+            self._run_history_import(days),
+            name=f"{DOMAIN} history import",
+        )
+
+    async def _run_history_import(self, days: int) -> None:
+        notification_id = f"{DOMAIN}_import_history_{self._entry.entry_id}"
+        try:
+            await self.async_import_history(days)
+        except ConfigEntryAuthFailed:
+            self._entry.async_start_reauth(self.hass)
+            message = "The portal rejected the login. Re-enter your password."
+        except UpdateFailed as err:
+            _LOGGER.error("History import failed: %s", err)
+            message = f"The history import failed: {err}"
+        else:
+            message = f"Imported the last {days} days of water usage."
+        persistent_notification.async_create(
+            self.hass,
+            message,
+            title="Forsyning Online: Import history",
+            notification_id=notification_id,
+        )
 
     async def async_import_history(self, days: int) -> UsageData:
         """Import ``days`` days of history (the action "import_history").

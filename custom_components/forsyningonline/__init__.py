@@ -6,11 +6,10 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.typing import ConfigType
-from homeassistant.helpers.update_coordinator import UpdateFailed
 
 from .api import ForsyningOnlineClient
 from .const import (
@@ -38,10 +37,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         if not entries:
             raise ServiceValidationError("Forsyning Online is not set up")
         for entry in entries:
-            try:
-                await entry.runtime_data.async_import_history(call.data[ATTR_DAYS])
-            except UpdateFailed as err:
-                raise HomeAssistantError(f"History import failed: {err}") from err
+            entry.runtime_data.async_start_history_import(call.data[ATTR_DAYS])
 
     hass.services.async_register(
         DOMAIN,
