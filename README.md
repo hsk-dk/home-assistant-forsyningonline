@@ -101,6 +101,13 @@ skipped. After downtime the missing days are fetched on the next update.
   continuous, but that one hour's usage is not imported. This was checked
   against real data from 25 October 2026. If the portal ever lists the hour
   twice, both are imported.
+- The portal delivers the latest hours with a delay. In a checked example the
+  last evening hours and the first hours after midnight only arrived at about
+  09:00, so overnight and in the morning **Water used yesterday** is still
+  incomplete and **Water used today** shows 0. The statistics are not affected:
+  they are continuous across midnight and are completed when the data arrives,
+  and the day total then matches the sensor. This was checked against real data
+  from 14 December 2026.
 - If the portal changes its page id, it can be corrected under Options.
 
 ## Development
