@@ -31,6 +31,7 @@ async def async_get_config_entry_diagnostics(
             "statistic_id": coordinator.statistic_id,
             "cost_statistic_id": coordinator.cost_statistic_id,
         },
+        "portal_structure": coordinator.portal_structure,
         "data": None
         if data is None
         else {

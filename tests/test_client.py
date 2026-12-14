@@ -192,3 +192,31 @@ def test_day_without_hourly_data_is_no_data_error():
             await client.async_get_day(date(2026, 11, 22))
 
     _sync(_run("good", scenario))
+
+
+def test_structure_of_the_latest_answers_is_kept_without_values():
+    async def scenario(client, state):
+        await client.async_get_day(date(2026, 11, 22))
+        return client.structure
+
+    structure, _ = _sync(_run("good", scenario))
+    assert structure["locations"] == 1
+    hour = structure["hour"]
+    assert hour["http_status"] == 200
+    assert hour["result"] == "ok: 1 hours"
+    assert hour["charts"][0]["name_kind"] == "hour"
+    assert "fetched_at" in hour
+    assert "0.026" not in str(structure)
+    assert "L1" not in str(structure) and "R1" not in str(structure)
+
+
+def test_structure_records_an_answer_without_hourly_data():
+    async def scenario(client, state):
+        state["empty"] = True
+        with pytest.raises(api.ForsyningOnlineNoDataError):
+            await client.async_get_day(date(2026, 11, 22))
+        return client.structure
+
+    structure, _ = _sync(_run("good", scenario))
+    assert structure["hour"]["result"].startswith("no data")
+    assert structure["hour"]["charts"] == []

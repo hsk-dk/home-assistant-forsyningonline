@@ -153,3 +153,75 @@ def test_placeholder_is_kept_when_dropping_is_off():
 def test_a_lone_big_value_on_a_recent_day_is_kept():
     series = parser.parse_hourly_series(_day([137.129] + [0] * 23), drop_placeholder=False)
     assert (0, 137.129) in series
+
+
+# -- structure description ---------------------------------------------------
+
+
+def test_structure_describes_the_shape_of_an_hourly_response():
+    result = parser.describe_structure(_response())
+    assert result["json"] is True
+    assert result["element_types"] == {"6": 1, "8": 2, "9": 1}
+    assert result["charts"] == [
+        {"items": 24, "name_kind": "hour", "value_types": ["float", "int"]}
+    ]
+    top = result["shape"]
+    assert top["elementType"] == 9
+    assert set(top["keys"]) == {"elementType", "title", "sections"}
+    sections = top["keys"]["sections"]
+    assert sections["length"] == 2
+    chart = sections["items"][1]["shape"]["keys"]["content"]["items"][0]["shape"]
+    assert chart["elementType"] == 6 and chart["chartType"] == 3
+    # A 24-item chart is folded into one group, not listed hour by hour.
+    assert chart["keys"]["data"]["length"] == 24
+    assert sum(g["count"] for g in chart["keys"]["data"]["items"]) == 24
+
+
+def test_structure_describes_a_yearly_chart():
+    payload = {
+        "elementType": 6,
+        "data": [{"name": "2025", "value": 1.5}, {"name": "2026", "value": 2.5}],
+    }
+    assert parser.describe_structure(payload)["charts"] == [
+        {"items": 2, "name_kind": "year", "value_types": ["float"]}
+    ]
+
+
+def test_structure_never_contains_a_value():
+    payload = {
+        "elementType": 9,
+        "title": "Vandforbrug for Hans Hansen, Vejen 1",
+        "address": "Vejen 1, 8000 Aarhus",
+        "12345678-aaaa-bbbb": "secret-guid-key",
+        "sections": [{"elementType": 8, "header": "Forbrug 22.11.26", "content": []}],
+    }
+    text = json.dumps(parser.describe_structure(payload))
+    for leak in ("Hans", "Hansen", "Vejen", "Aarhus", "12345678", "secret", "22.11.26"):
+        assert leak not in text
+    assert "<key>" in text
+
+
+def test_structure_of_something_that_is_not_json_is_only_a_length():
+    assert parser.describe_structure("<html>oops, Hans</html>") == {
+        "json": False,
+        "length": 23,
+    }
+
+
+def test_structure_is_bounded_and_never_raises():
+    deep = current = {}
+    for _ in range(50):
+        current["x"] = {}
+        current = current["x"]
+    assert "truncated" in json.dumps(parser.describe_structure(deep))
+
+    wide = {f"k{i}": i for i in range(500)}
+    assert len(parser.describe_structure(wide)["shape"]["keys"]) <= 41
+
+    long = [{"a": i} for i in range(1000)]
+    result = parser.describe_structure(long)
+    assert result["shape"]["length"] == 1000
+    assert len(json.dumps(result)) < 2000
+
+    assert parser.describe_structure(None)["json"] is True
+    assert parser.describe_structure(12.5)["json"] is True

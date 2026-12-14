@@ -210,6 +210,11 @@ class ForsyningOnlineCoordinator(DataUpdateCoordinator[UsageData]):
         self._last_usage_end: datetime | None = None
         self._last_late: tuple[datetime, int] | None = None
 
+    @property
+    def portal_structure(self) -> dict:
+        """Shape of the portal's latest answers (no values), for diagnostics."""
+        return self._client.structure
+
     # -- statistics helpers -------------------------------------------------
 
     async def _last_imported_hour(

@@ -49,6 +49,7 @@ class FakeClient:
         self.username = username
         self.password = password
         self.fail_auth = False
+        self.structure = {"hour": {"http_status": 200, "result": "ok: 13 hours"}}
         FakeClient.last = self
 
     async def async_login(self):
@@ -337,4 +338,5 @@ async def test_diagnostics_redact_the_login(env):
     assert "secret" not in text
     assert diagnostics["entry"]["data"]["username"] == "**REDACTED**"
     assert diagnostics["entry"]["data"]["password"] == "**REDACTED**"
+    assert diagnostics["portal_structure"]["hour"]["result"] == "ok: 13 hours"
     assert diagnostics["data"]["today"] == pytest.approx(1.3)

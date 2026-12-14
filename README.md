@@ -123,6 +123,16 @@ skipped. After downtime the missing days are fetched on the next update.
     `late_hours`.
 - If the portal changes its page id, it can be corrected under Options.
 
+## Diagnostics
+
+Download the diagnostics from the integration's three-dot menu to report a
+problem. They hold the settings (login redacted), the latest update and
+`portal_structure`: the *shape* of the portal's latest answers (keys, types,
+list lengths, element types, whether the chart names look like hours or years,
+the HTTP status and what the integration made of it). No value, name or
+address is copied, so the file can be attached to an issue. If the portal
+changes its format, this shows what it looks like now.
+
 ## Development
 
 ```
