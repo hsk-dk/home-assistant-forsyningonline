@@ -75,9 +75,12 @@ run the action **Forsyning Online: Import history** (Developer tools →
 Actions → `forsyningonline.import_history`) with the number of days, for
 example 365. The portal only has real hourly data from 25 February 2025 (about 640 days at
 the time of writing); older days hold a single manual-reading total and are
-skipped automatically. The manual-reading total is only filtered out of days
-older than three days: on a recent day a big value at 00:00 is real usage (a
-leak, say) and is kept. The import runs in the background: the action returns at once, a long period takes a few minutes, and a notification tells you when it is done or if it failed. Only one import runs at a time. Statistics in the
+skipped automatically. The portal also puts a per-day estimate at 00:00 on
+days without readings (for example 3.273 m³ every day for twelve days in
+September 2025); a value over 10 m³ at 00:00, or over 2 m³ when the rest of the
+day is at most a tenth of it, is treated as such a placeholder. Placeholders
+are only filtered out of days older than three days: on a recent day a big
+value at 00:00 is real usage (a leak, say) and is kept. The import runs in the background: the action returns at once, a long period takes a few minutes, and a notification tells you when it is done or if it failed. Only one import runs at a time. Statistics in the
 imported period are replaced, and the cost statistic is rebuilt when a price
 is set. Note that the rebuilt period is priced at the *current* price.
 

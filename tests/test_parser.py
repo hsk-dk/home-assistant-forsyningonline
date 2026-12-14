@@ -136,6 +136,34 @@ def test_placeholder_is_dropped_but_real_hours_survive():
     assert (1, 0.01) in series
 
 
+def test_per_day_estimate_at_midnight_is_a_placeholder_day():
+    # 3.273 m3 at 00:00 and nothing else, day after day (September 2025).
+    with pytest.raises(parser.ParseError):
+        parser.parse_hourly_series(_day([3.273] + [0] * 23))
+
+
+def test_estimate_at_midnight_is_dropped_but_a_little_real_use_survives():
+    series = parser.parse_hourly_series(_day([6.546, 0.02, 0.021] + [0] * 21))
+    assert (0, 6.546) not in series
+    assert (1, 0.02) in series
+
+
+def test_a_moderate_value_at_midnight_with_normal_use_after_it_is_kept():
+    # A timer or a leak at midnight on a normal day: real usage.
+    series = parser.parse_hourly_series(_day([3.0, 0.1, 0.2, 0.1] + [0] * 20))
+    assert (0, 3.0) in series
+
+
+def test_a_small_value_at_midnight_is_never_a_placeholder():
+    series = parser.parse_hourly_series(_day([1.5] + [0] * 23))
+    assert (0, 1.5) in series
+
+
+def test_the_estimate_is_kept_on_a_recent_day():
+    series = parser.parse_hourly_series(_day([3.273] + [0] * 23), drop_placeholder=False)
+    assert (0, 3.273) in series
+
+
 def test_a_large_value_in_another_hour_is_kept():
     # A real leak must not be hidden.
     series = parser.parse_hourly_series(_day([0] * 5 + [12.0] + [0] * 18))

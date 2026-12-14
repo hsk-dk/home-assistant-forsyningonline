@@ -19,6 +19,13 @@ _HOUR_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
 # 18 m3 in the author's data) instead of hourly values. A household cannot use
 # this much water in one hour, so such a value at 00:00 is not a measurement.
 PLACEHOLDER_HOUR_M3 = 10.0
+# The portal also fills a stretch without readings with a per-day estimate at
+# 00:00 and nothing else (3.273 m3 on twelve days in a row in the author's
+# data). That is too small for the limit above, so it is recognised by its
+# shape instead: a value over this at 00:00 while all other hours together are
+# at most a tenth of it.
+PLACEHOLDER_DAY_M3 = 2.0
+PLACEHOLDER_REST_SHARE = 0.1
 
 
 class ParseError(Exception):
@@ -95,15 +102,27 @@ def parse_hourly_series(
     raise ParseError("No hourly chart data found in response")
 
 
+def _placeholder_index(series: list[tuple[int, float]]) -> int | None:
+    """Index of the manual-reading / estimate value at 00:00, if there is one."""
+    for index, (hour, value) in enumerate(series):
+        if hour != 0:
+            continue
+        if value > PLACEHOLDER_HOUR_M3:
+            return index
+        if value > PLACEHOLDER_DAY_M3:
+            rest = sum(v for i, (_, v) in enumerate(series) if i != index)
+            if rest <= PLACEHOLDER_REST_SHARE * value:
+                return index
+        return None
+    return None
+
+
 def _drop_placeholder(series: list[tuple[int, float]]) -> list[tuple[int, float]]:
     """Remove a manual-reading placeholder at 00:00; reject a day that is only that."""
-    cleaned = [
-        (hour, value)
-        for hour, value in series
-        if not (hour == 0 and value > PLACEHOLDER_HOUR_M3)
-    ]
-    if len(cleaned) == len(series):
+    index = _placeholder_index(series)
+    if index is None:
         return series
+    cleaned = [item for i, item in enumerate(series) if i != index]
     if not any(value for _, value in cleaned):
         raise ParseError("Day holds a manual-reading total, not hourly values")
     return cleaned
