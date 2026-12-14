@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+)
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.util import dt as dt_util
 
 from .api import ForsyningOnlineClient
 from .const import (
@@ -18,6 +26,7 @@ from .const import (
     DEFAULT_PAGE_ID,
     DOMAIN,
     MAX_HISTORY_DAYS,
+    SERVICE_EXPLORE_PORTAL,
     SERVICE_IMPORT_HISTORY,
 )
 from .coordinator import ForsyningOnlineCoordinator
@@ -38,6 +47,30 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise ServiceValidationError("Forsyning Online is not set up")
         for entry in entries:
             entry.runtime_data.async_start_history_import(call.data[ATTR_DAYS])
+
+    async def _explore_portal(call: ServiceCall) -> ServiceResponse:
+        entries = hass.config_entries.async_loaded_entries(DOMAIN)
+        if not entries:
+            raise ServiceValidationError("Forsyning Online is not set up")
+        day = dt_util.now().date() - timedelta(days=1)
+        return {
+            "note": (
+                "Read this before sharing it: it holds the portal's own texts "
+                "(ids and long numbers are masked)."
+            ),
+            "day": day.isoformat(),
+            "accounts": [
+                await entry.runtime_data.async_explore_portal(day) for entry in entries
+            ],
+        }
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_EXPLORE_PORTAL,
+        _explore_portal,
+        schema=vol.Schema({}),
+        supports_response=SupportsResponse.ONLY,
+    )
 
     hass.services.async_register(
         DOMAIN,

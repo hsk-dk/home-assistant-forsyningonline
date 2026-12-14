@@ -69,7 +69,11 @@ def _fake_portal(calls):
             return web.json_response({"elementType": 9, "sections": []})
         body = await request.json()
         assert body["option"]["form"]["selectedDate"] == "22-11-2026"
-        assert body["option"]["form"]["selectedViewscope"] == "hour"
+        scope = body["option"]["form"]["selectedViewscope"]
+        if state.get("refuse_scope") == scope:
+            return web.Response(status=500, text="no such view")
+        if not state.get("explore"):
+            assert scope == "hour"
         return web.json_response(
             {
                 "elementType": 9,
@@ -192,3 +196,57 @@ def test_day_without_hourly_data_is_no_data_error():
             await client.async_get_day(date(2026, 11, 22))
 
     _sync(_run("good", scenario))
+
+
+def test_structure_of_the_latest_answers_is_kept_without_values():
+    async def scenario(client, state):
+        await client.async_get_day(date(2026, 11, 22))
+        return client.structure
+
+    structure, _ = _sync(_run("good", scenario))
+    assert structure["locations"] == 1
+    hour = structure["hour"]
+    assert hour["http_status"] == 200
+    assert hour["result"] == "ok: 1 hours"
+    assert hour["charts"][0]["name_kind"] == "hour"
+    assert "fetched_at" in hour
+    assert "0.026" not in str(structure)
+    assert "L1" not in str(structure) and "R1" not in str(structure)
+
+
+def test_structure_records_an_answer_without_hourly_data():
+    async def scenario(client, state):
+        state["empty"] = True
+        with pytest.raises(api.ForsyningOnlineNoDataError):
+            await client.async_get_day(date(2026, 11, 22))
+        return client.structure
+
+    structure, _ = _sync(_run("good", scenario))
+    assert structure["hour"]["result"].startswith("no data")
+    assert structure["hour"]["charts"] == []
+
+
+def test_explore_describes_every_view_scope_and_survives_a_refused_one():
+    async def scenario(client, state):
+        state["explore"] = True
+        state["refuse_scope"] = "month"
+        return await client.async_explore(date(2026, 11, 22))
+
+    result, calls = _sync(_run("good", scenario))
+    assert set(result) == {"hour", "day", "month", "year"}
+    assert result["hour"]["structure"]["charts"][0]["name_kind"] == "hour"
+    assert "error" in result["month"]
+    assert calls.count("page") == 4
+    assert "0.026" not in str(result)
+
+
+def test_explore_does_not_touch_the_diagnostics_structure():
+    async def scenario(client, state):
+        state["explore"] = True
+        await client.async_get_day(date(2026, 11, 22))
+        before = dict(client.structure["hour"])
+        await client.async_explore(date(2026, 11, 22))
+        return before, client.structure["hour"]
+
+    (before, after), _ = _sync(_run("good", scenario))
+    assert before == after

@@ -14,7 +14,7 @@ pytest.importorskip("pytest_homeassistant_custom_component")
 import voluptuous as vol
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
@@ -49,6 +49,7 @@ class FakeClient:
         self.username = username
         self.password = password
         self.fail_auth = False
+        self.structure = {"hour": {"http_status": 200, "result": "ok: 13 hours"}}
         FakeClient.last = self
 
     async def async_login(self):
@@ -56,6 +57,11 @@ class FakeClient:
             raise ForsyningOnlineAuthError("wrong password")
         if self.username == "down":
             raise ForsyningOnlineError("cannot reach")
+
+    async def async_explore(self, day):
+        if self.username == "explore-fails":
+            raise ForsyningOnlineError("down")
+        return {"hour": {"structure": {"json": True}, "texts": [{"path": "a", "text": "Totalt"}]}}
 
     async def async_get_day_series(self, day, *, drop_placeholder=True):
         if self.fail_auth:
@@ -111,6 +117,7 @@ async def test_setup_creates_the_sensors_and_unloads(env):
         "sensor.forsyning_online_water_used_yesterday": "2.4",
         "sensor.forsyning_online_water_used_this_year": "123.456",
         "sensor.forsyning_online_water_used_last_hour": "0.1",
+        "sensor.forsyning_online_last_water_usage": "2026-11-22T12:00:00+00:00",
     }
 
     assert await env.config_entries.async_unload(entry.entry_id)
@@ -145,6 +152,17 @@ async def test_config_flow_shows_login_errors(env, username, password, error):
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": error}
+
+
+async def test_sensors_expose_trailing_zero_hours_and_late_deliveries(env):
+    await _add_entry(env)
+    today = env.states.get("sensor.forsyning_online_water_used_today")
+    yesterday = env.states.get("sensor.forsyning_online_water_used_yesterday")
+    assert today.attributes["trailing_zero_hours"] == 0
+    assert yesterday.attributes["trailing_zero_hours"] == 0
+    last_usage = env.states.get("sensor.forsyning_online_last_water_usage")
+    assert last_usage.attributes.get("device_class") == "timestamp"
+    assert "last_late_delivery" not in last_usage.attributes
 
 
 async def test_a_rejected_login_starts_reauth_and_a_new_password_fixes_it(env):
@@ -310,6 +328,25 @@ async def test_import_history_rejected_login_starts_reauth(env):
     assert any(f["context"]["source"] == SOURCE_REAUTH for f in flows)
 
 
+async def test_explore_portal_returns_what_the_portal_answers(env):
+    await _add_entry(env)
+    response = await env.services.async_call(
+        DOMAIN, "explore_portal", {}, blocking=True, return_response=True
+    )
+    assert response["day"] == "2026-11-21"
+    assert response["accounts"][0]["hour"]["texts"][0]["text"] == "Totalt"
+    assert "before sharing" in response["note"]
+
+
+async def test_explore_portal_reports_a_portal_that_is_down(env):
+    entry = await _add_entry(env)
+    entry.runtime_data._client.username = "explore-fails"
+    with pytest.raises(HomeAssistantError):
+        await env.services.async_call(
+            DOMAIN, "explore_portal", {}, blocking=True, return_response=True
+        )
+
+
 async def test_import_history_action_refuses_nonsense_days(env):
     await _add_entry(env)
     with pytest.raises(vol.Invalid):
@@ -325,4 +362,5 @@ async def test_diagnostics_redact_the_login(env):
     assert "secret" not in text
     assert diagnostics["entry"]["data"]["username"] == "**REDACTED**"
     assert diagnostics["entry"]["data"]["password"] == "**REDACTED**"
+    assert diagnostics["portal_structure"]["hour"]["result"] == "ok: 13 hours"
     assert diagnostics["data"]["today"] == pytest.approx(1.3)

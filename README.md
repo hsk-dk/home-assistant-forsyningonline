@@ -19,6 +19,9 @@ forsyningonline.dk. Brugergrænsefladen er oversat til dansk og engelsk.*
   hourly resolution. It can be picked directly as a water source under
   **Settings → Dashboards → Energy → Water consumption**.
 - Sensors: **Water used today**, **yesterday**, **last hour** and **this year** (m³). The yearly figure comes from the portal's yearly view.
+  *Today* and *yesterday* have the attribute `trailing_zero_hours` (see
+  Known limitations).
+- Diagnostic sensor **Last water usage**: when the newest hour with usage ended.
 - History is imported during setup (30 days by default).
 - Localisation in English and Danish.
 
@@ -101,7 +104,45 @@ skipped. After downtime the missing days are fetched on the next update.
   continuous, but that one hour's usage is not imported. This was checked
   against real data from 25 October 2026. If the portal ever lists the hour
   twice, both are imported.
+- The portal delivers the latest hours with a delay, and hours it has not
+  delivered yet are listed as 0. In a checked example the last evening hours
+  and the first hours after midnight only arrived at about 09:00, so overnight
+  and in the morning **Water used yesterday** is still incomplete and **Water
+  used today** shows 0. The statistics are not affected: they are continuous
+  across midnight and are corrected when the data arrives, and the day total
+  then matches the sensor. This was checked against real data from 14 December
+  2026. Since a quiet night looks the same as a missing one, the integration
+  cannot say whether a day is complete. It shows what it can see instead:
+  - `trailing_zero_hours` on *today* and *yesterday*: how many hours at the end
+    of the day are 0 (today counts up to the current hour). A high number means
+    quiet or not delivered yet.
+  - **Last water usage** stays at the end of the newest hour with usage. If it
+    stays old although you have used water, the portal is behind. When hours
+    that were 0 turn out to have usage after all (more than two hours after
+    they ended), the sensor gets the attributes `last_late_delivery` and
+    `late_hours`.
 - If the portal changes its page id, it can be corrected under Options.
+
+## Diagnostics
+
+Download the diagnostics from the integration's three-dot menu to report a
+problem. They hold the settings (login redacted), the latest update and
+`portal_structure`: the *shape* of the portal's latest answers (keys, types,
+list lengths, element types, whether the chart names look like hours or years,
+the HTTP status and what the integration made of it). No value, name or
+address is copied, so the file can be attached to an issue. If the portal
+changes its format, this shows what it looks like now.
+
+### Exploring the portal
+
+The portal has more views than the integration uses. To see what it offers
+(other meters, views, texts) run **Forsyning Online: Explore portal**
+(Developer tools → Actions → `forsyningonline.explore_portal`, tick "Return
+response"). It asks the usage page for the views hour, day, month and year for
+yesterday and shows the page's own texts (such as the options of the filter)
+and the structure of each answer. Nothing is saved. Ids, e-mail addresses and
+long numbers are masked, but read the result before you share it. A view the
+portal refuses is reported as an error, not as a failure of the integration.
 
 ## Development
 

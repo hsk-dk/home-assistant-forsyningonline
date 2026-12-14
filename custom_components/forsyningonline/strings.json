@@ -61,6 +61,9 @@
       },
       "last_hour": {
         "name": "Water used last hour"
+      },
+      "last_usage": {
+        "name": "Last water usage"
       }
     }
   },
@@ -74,6 +77,10 @@
           "description": "How many days back to import. The portal only has hourly data from 25 February 2025; older days are skipped."
         }
       }
+    },
+    "explore_portal": {
+      "name": "Explore portal",
+      "description": "Asks the portal's usage page for the views hour, day, month and year and returns what it answers: the page's own texts (such as the options of the filter) and the structure. Nothing is saved. Read the result before you share it."
     }
   }
 }

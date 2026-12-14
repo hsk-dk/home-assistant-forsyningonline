@@ -27,5 +27,6 @@ COST_STATISTIC_ID_SUFFIX = "water_cost"
 DEFAULT_PRICE = 0.0  # 0 = no cost statistic
 
 SERVICE_IMPORT_HISTORY = "import_history"
+SERVICE_EXPLORE_PORTAL = "explore_portal"
 ATTR_DAYS = "days"
 MAX_HISTORY_DAYS = 1095

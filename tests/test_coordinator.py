@@ -356,3 +356,101 @@ async def test_only_old_days_get_the_manual_reading_filter(setup, hass):
     assert client.drop_flags[date(2026, 11, 18)] is True
     assert client.drop_flags[date(2026, 11, 19)] is False
     assert client.drop_flags[date(2026, 11, 22)] is False
+
+
+# -- how current the day totals are (#17) ------------------------------------
+
+
+def _day(values):
+    return {date(2026, 11, 21): [(h, v) for h, v in enumerate(values)]}
+
+
+def _trailing(values, day=date(2026, 11, 21), now=None, tz=CPH):
+    now = now or datetime(2026, 11, 22, 12, 30, tzinfo=UTC)
+    per_day = {day: values}
+    return coordinator_module._trailing_zero_hours(day, per_day, tz, now)
+
+
+def test_trailing_zero_hours_counts_the_zeros_at_the_end_of_the_day():
+    assert _trailing([(h, 0.1 if h < 21 else 0.0) for h in range(24)]) == 3
+    assert _trailing([(h, 0.0) for h in range(24)]) == 24
+    assert _trailing([(h, 0.1) for h in range(24)]) == 0
+    assert _trailing([]) is None
+
+
+def test_trailing_zero_hours_for_today_stop_at_the_current_hour():
+    # 13:30 local: 14:00-23:00 are zero-filled future hours and do not count.
+    today = date(2026, 11, 22)
+    values = [(h, 0.1 if h <= 11 else 0.0) for h in range(24)]
+    assert _trailing(values, day=today) == 2  # 12:00 and 13:00
+
+
+def test_trailing_zero_hours_on_a_25_hour_day():
+    day = date(2026, 10, 25)
+    later = datetime(2026, 10, 26, 12, 0, tzinfo=UTC)
+    values = [(h, 0.1) for h in range(3)] + [(2, 0.1)] + [(h, 0.0) for h in range(3, 24)]
+    assert _trailing(values, day=day, now=later) == 21
+
+
+def test_trailing_zero_hours_on_a_23_hour_day():
+    day = date(2026, 3, 29)
+    later = datetime(2026, 3, 30, 12, 0, tzinfo=UTC)
+    values = [(h, 0.1) for h in (0, 1, 3, 4)] + [(h, 0.0) for h in range(5, 24)]
+    assert _trailing(values, day=day, now=later) == 19
+
+
+async def test_update_reports_trailing_zeros_and_the_last_usage(setup):
+    coordinator, _ = setup(
+        {
+            date(2026, 11, 21): [(h, 0.1 if h < 22 else 0.0) for h in range(24)],
+            date(2026, 11, 22): [(0, 0.0), (1, 0.0), (2, 0.2), (3, 0.0), (4, 0.0)],
+        }
+    )
+    data = await coordinator._async_update_data()
+
+    assert data.yesterday_trailing_zero_hours == 2
+    assert data.today_trailing_zero_hours == 2
+    # The newest usage is the 02:00 local hour, which ends at 03:00 = 02:00 UTC.
+    assert data.last_usage_end == _utc(22, 2)
+
+
+async def test_last_usage_is_kept_when_the_new_window_has_no_usage(setup):
+    coordinator, client = setup({date(2026, 11, 22): [(3, 0.2), (4, 0.0)]})
+    first = await coordinator._async_update_data()
+    assert first.last_usage_end == _utc(22, 3)
+
+    client.data = {date(2026, 11, 22): [(3, 0.0), (4, 0.0)]}
+    second = await coordinator._async_update_data()
+    assert second.last_usage_end == _utc(22, 3)
+
+
+async def test_hours_that_turn_from_zero_to_usage_are_a_late_delivery(setup, freezer):
+    coordinator, client = setup({date(2026, 11, 22): [(h, 0.0) for h in range(6)]})
+    first = await coordinator._async_update_data()
+    assert first.last_late_delivery is None
+
+    freezer.move_to("2026-11-22 13:00:00+00:00")
+    client.data = {
+        date(2026, 11, 22): [(0, 0.0), (1, 0.0), (2, 0.0), (3, 0.04), (4, 0.01), (5, 0.0)]
+    }
+    second = await coordinator._async_update_data()
+    assert second.late_hours == 2
+    assert second.last_late_delivery == datetime(2026, 11, 22, 13, 0, tzinfo=UTC)
+
+    # Unchanged data is no new delivery, and the last one is remembered.
+    freezer.move_to("2026-11-22 14:00:00+00:00")
+    third = await coordinator._async_update_data()
+    assert third.last_late_delivery == second.last_late_delivery
+    assert third.late_hours == 2
+
+
+async def test_the_hour_that_just_ended_is_not_a_late_delivery(setup, freezer):
+    # 13:00 local is the current hour at 12:30 UTC and still 0; it fills in
+    # half an hour after it ends, which is normal.
+    coordinator, client = setup({date(2026, 11, 22): [(12, 0.1), (13, 0.0)]})
+    await coordinator._async_update_data()
+
+    freezer.move_to("2026-11-22 13:35:00+00:00")  # 14:35 local
+    client.data = {date(2026, 11, 22): [(12, 0.1), (13, 0.05), (14, 0.0)]}
+    data = await coordinator._async_update_data()
+    assert data.last_late_delivery is None

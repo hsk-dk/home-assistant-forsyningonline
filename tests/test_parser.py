@@ -153,3 +153,123 @@ def test_placeholder_is_kept_when_dropping_is_off():
 def test_a_lone_big_value_on_a_recent_day_is_kept():
     series = parser.parse_hourly_series(_day([137.129] + [0] * 23), drop_placeholder=False)
     assert (0, 137.129) in series
+
+
+# -- structure description ---------------------------------------------------
+
+
+def test_structure_describes_the_shape_of_an_hourly_response():
+    result = parser.describe_structure(_response())
+    assert result["json"] is True
+    assert result["element_types"] == {"6": 1, "8": 2, "9": 1}
+    assert result["charts"] == [
+        {"items": 24, "name_kind": "hour", "value_types": ["float", "int"]}
+    ]
+    top = result["shape"]
+    assert top["elementType"] == 9
+    assert set(top["keys"]) == {"elementType", "title", "sections"}
+    sections = top["keys"]["sections"]
+    assert sections["length"] == 2
+    chart = sections["items"][1]["shape"]["keys"]["content"]["items"][0]["shape"]
+    assert chart["elementType"] == 6 and chart["chartType"] == 3
+    # A 24-item chart is folded into one group, not listed hour by hour.
+    assert chart["keys"]["data"]["length"] == 24
+    assert sum(g["count"] for g in chart["keys"]["data"]["items"]) == 24
+
+
+def test_structure_describes_a_yearly_chart():
+    payload = {
+        "elementType": 6,
+        "data": [{"name": "2025", "value": 1.5}, {"name": "2026", "value": 2.5}],
+    }
+    assert parser.describe_structure(payload)["charts"] == [
+        {"items": 2, "name_kind": "year", "value_types": ["float"]}
+    ]
+
+
+def test_structure_never_contains_a_value():
+    payload = {
+        "elementType": 9,
+        "title": "Vandforbrug for Hans Hansen, Vejen 1",
+        "address": "Vejen 1, 8000 Aarhus",
+        "12345678-aaaa-bbbb": "secret-guid-key",
+        "sections": [{"elementType": 8, "header": "Forbrug 22.11.26", "content": []}],
+    }
+    text = json.dumps(parser.describe_structure(payload))
+    for leak in ("Hans", "Hansen", "Vejen", "Aarhus", "12345678", "secret", "22.11.26"):
+        assert leak not in text
+    assert "<key>" in text
+
+
+def test_structure_of_something_that_is_not_json_is_only_a_length():
+    assert parser.describe_structure("<html>oops, Hans</html>") == {
+        "json": False,
+        "length": 23,
+    }
+
+
+def test_structure_is_bounded_and_never_raises():
+    deep = current = {}
+    for _ in range(50):
+        current["x"] = {}
+        current = current["x"]
+    assert "truncated" in json.dumps(parser.describe_structure(deep))
+
+    wide = {f"k{i}": i for i in range(500)}
+    assert len(parser.describe_structure(wide)["shape"]["keys"]) <= 41
+
+    long = [{"a": i} for i in range(1000)]
+    result = parser.describe_structure(long)
+    assert result["shape"]["length"] == 1000
+    assert len(json.dumps(result)) < 2000
+
+    assert parser.describe_structure(None)["json"] is True
+    assert parser.describe_structure(12.5)["json"] is True
+
+
+def test_texts_keep_the_labels_but_not_the_measurements():
+    payload = {
+        "elementType": 9,
+        "sections": [
+            {
+                "elementType": 8,
+                "header": "Afgrænsning af visning",
+                "content": [
+                    {"elementType": 5, "label": "Måler", "options": ["Totalt forbrug", "Have"]},
+                    {"elementType": 6, "data": [{"name": "12:00", "value": "0,026"}]},
+                ],
+            }
+        ],
+    }
+    texts = parser.collect_texts(payload)
+    flat = {(t["path"], t["text"]) for t in texts}
+    assert ("sections[].header", "Afgrænsning af visning") in flat
+    assert ("sections[].content[].label", "Måler") in flat
+    assert ("sections[].content[].options[]", "Totalt forbrug") in flat
+    assert "12:00" not in str(texts) and "0,026" not in str(texts)
+
+
+def test_texts_mask_ids_numbers_and_emails():
+    texts = parser.collect_texts(
+        {
+            "id": "12345678-1234-1234-1234-123456789abc",
+            "meter": "Måler 12345678",
+            "mail": "hans@example.com",
+            "year": "2026",
+        }
+    )
+    values = {t["path"]: t["text"] for t in texts}
+    assert values["id"] == "<id>"
+    assert values["meter"] == "Måler <number>"
+    assert values["mail"] == "<email>"
+    assert values["year"] == "2026"  # short numbers are kept
+
+
+def test_texts_are_deduplicated_bounded_and_never_raise():
+    texts = parser.collect_texts({"items": ["a"] * 50 + [f"t{i}" for i in range(500)]})
+    assert len(texts) == 200
+    assert len([t for t in texts if t["text"] == "a"]) == 1
+    long = parser.collect_texts({"x": "y" * 500})
+    assert long[0]["text"].endswith("...") and len(long[0]["text"]) == 83
+    assert parser.collect_texts("not json") == []
+    assert parser.collect_texts(None) == []
