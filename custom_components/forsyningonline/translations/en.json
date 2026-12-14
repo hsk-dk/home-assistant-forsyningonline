@@ -16,6 +16,14 @@
         "data": {
           "password": "Password"
         }
+      },
+      "reconfigure": {
+        "title": "Change login",
+        "description": "Change the username or password for your forsyningonline.dk account. The imported history is kept.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
       }
     },
     "error": {
@@ -24,7 +32,8 @@
     },
     "abort": {
       "already_configured": "This account is already set up.",
-      "reauth_successful": "Password updated."
+      "reauth_successful": "Password updated.",
+      "reconfigure_successful": "Login updated."
     }
   },
   "options": {
@@ -58,7 +67,7 @@
   "services": {
     "import_history": {
       "name": "Import history",
-      "description": "Fetches hourly water usage for the last number of days from the portal and writes it to the statistics. Existing statistics in that period are replaced. It can take a few minutes for a long period.",
+      "description": "Fetches hourly water usage for the last number of days from the portal and writes it to the statistics. Existing statistics in that period are replaced. It runs in the background and can take a few minutes for a long period; a notification tells you when it is done.",
       "fields": {
         "days": {
           "name": "Number of days",

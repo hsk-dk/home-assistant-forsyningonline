@@ -3,6 +3,7 @@
 The portal client is replaced by a fake. Needs Home Assistant's test plugin.
 """
 
+import asyncio
 import types
 from datetime import date
 
@@ -13,6 +14,7 @@ pytest.importorskip("pytest_homeassistant_custom_component")
 import voluptuous as vol
 from homeassistant.config_entries import SOURCE_REAUTH, ConfigEntryState
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
@@ -166,6 +168,67 @@ async def test_a_rejected_login_starts_reauth_and_a_new_password_fixes_it(env):
     assert entry.data["password"] == "new-secret"
 
 
+async def test_reconfigure_changes_the_password(env):
+    entry = await _add_entry(env)
+    result = await entry.start_reconfigure_flow(env)
+    assert result["type"] is FlowResultType.FORM
+    result = await env.config_entries.flow.async_configure(
+        result["flow_id"], {"username": "u", "password": "new-secret"}
+    )
+    await env.async_block_till_done()
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data["password"] == "new-secret"
+    assert entry.state is ConfigEntryState.LOADED
+
+
+async def test_reconfigure_can_change_the_username(env):
+    entry = await _add_entry(env)
+    result = await entry.start_reconfigure_flow(env)
+    result = await env.config_entries.flow.async_configure(
+        result["flow_id"], {"username": "New.User@example.com", "password": "pw"}
+    )
+    await env.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data["username"] == "New.User@example.com"
+    assert entry.unique_id == "new.user@example.com"
+    assert entry.title == "Forsyning Online (New.User@example.com)"
+
+
+async def test_reconfigure_refuses_an_account_that_is_already_set_up(env):
+    entry = await _add_entry(env)
+    other = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="other@example.com",
+        data={"username": "other@example.com", "password": "x", "backfill_days": 5},
+    )
+    other.add_to_hass(env)
+    result = await entry.start_reconfigure_flow(env)
+    result = await env.config_entries.flow.async_configure(
+        result["flow_id"], {"username": "Other@example.com", "password": "pw"}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    assert entry.data["username"] == "u"
+
+
+async def test_reconfigure_shows_an_error_for_a_bad_password(env):
+    entry = await _add_entry(env)
+    result = await entry.start_reconfigure_flow(env)
+    result = await env.config_entries.flow.async_configure(
+        result["flow_id"], {"username": "u", "password": "bad"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_auth"}
+    assert entry.data["password"] != "bad"
+
+
+def test_sensor_platform_does_not_limit_parallel_updates():
+    from custom_components.forsyningonline import sensor
+
+    assert sensor.PARALLEL_UPDATES == 0
+
+
 async def test_options_flow_saves_the_price_and_reloads(env):
     entry = await _add_entry(env)
     result = await env.config_entries.options.async_init(entry.entry_id)
@@ -180,12 +243,71 @@ async def test_options_flow_saves_the_price_and_reloads(env):
     assert entry.runtime_data.update_interval.total_seconds() == 30 * 60
 
 
-async def test_import_history_action_fetches_the_range(env):
+async def test_import_history_action_runs_in_the_background(env):
     entry = await _add_entry(env)
     FakeClient.last.fail_auth = False
     await env.services.async_call(DOMAIN, "import_history", {"days": 3}, blocking=True)
+    # The action has returned; the import is a task that finishes on its own.
+    await entry.runtime_data.history_task
     await async_wait_recording_done(env)
     assert entry.runtime_data.data.today == pytest.approx(1.3)
+    notes = env.data["persistent_notification"]
+    assert any("Imported the last 3 days" in n["message"] for n in notes.values())
+
+
+async def test_import_history_action_returns_before_the_import_is_done(env):
+    entry = await _add_entry(env)
+    FakeClient.last.fail_auth = False
+    gate = asyncio.Event()
+    original = FakeClient.async_get_day_series
+
+    async def slow(self, day, **kwargs):
+        await gate.wait()
+        return await original(self, day, **kwargs)
+
+    FakeClient.async_get_day_series = slow
+    try:
+        await env.services.async_call(
+            DOMAIN, "import_history", {"days": 3}, blocking=True
+        )
+        assert not entry.runtime_data.history_task.done()
+        with pytest.raises(ServiceValidationError):
+            await env.services.async_call(
+                DOMAIN, "import_history", {"days": 3}, blocking=True
+            )
+        gate.set()
+        await entry.runtime_data.history_task
+    finally:
+        FakeClient.async_get_day_series = original
+
+
+async def test_import_history_failure_is_reported_not_raised(env):
+    entry = await _add_entry(env)
+    FakeClient.last.fail_auth = False
+    original = FakeClient.async_get_day_series
+
+    async def broken(self, day, **kwargs):
+        raise ForsyningOnlineError("portal down")
+
+    FakeClient.async_get_day_series = broken
+    try:
+        await env.services.async_call(
+            DOMAIN, "import_history", {"days": 3}, blocking=True
+        )
+        await entry.runtime_data.history_task
+    finally:
+        FakeClient.async_get_day_series = original
+    notes = env.data["persistent_notification"]
+    assert any("import failed" in n["message"] for n in notes.values())
+
+
+async def test_import_history_rejected_login_starts_reauth(env):
+    entry = await _add_entry(env)
+    FakeClient.last.fail_auth = True
+    await env.services.async_call(DOMAIN, "import_history", {"days": 3}, blocking=True)
+    await entry.runtime_data.history_task
+    flows = env.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert any(f["context"]["source"] == SOURCE_REAUTH for f in flows)
 
 
 async def test_import_history_action_refuses_nonsense_days(env):

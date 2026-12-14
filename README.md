@@ -74,9 +74,16 @@ example 365. The portal only has real hourly data from 25 February 2025 (about 6
 the time of writing); older days hold a single manual-reading total and are
 skipped automatically. The manual-reading total is only filtered out of days
 older than three days: on a recent day a big value at 00:00 is real usage (a
-leak, say) and is kept. A long period takes a few minutes. Statistics in the
+leak, say) and is kept. The import runs in the background: the action returns at once, a long period takes a few minutes, and a notification tells you when it is done or if it failed. Only one import runs at a time. Statistics in the
 imported period are replaced, and the cost statistic is rebuilt when a price
 is set. Note that the rebuilt period is priced at the *current* price.
+
+## Changing the login
+
+To change the username or password without losing the imported history, use
+the integration's three-dot menu → **Reconfigure**. The new login is checked
+against the portal before it is saved. If you only need a new password after the
+portal rejected the old one, Home Assistant asks for it by itself (reauth).
 
 ## How it works
 

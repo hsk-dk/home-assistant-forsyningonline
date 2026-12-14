@@ -22,6 +22,9 @@ from . import ForsyningOnlineConfigEntry
 from .const import DOMAIN
 from .coordinator import ForsyningOnlineCoordinator, UsageData
 
+# The sensors only read the coordinator's data, so updates need no limiting.
+PARALLEL_UPDATES = 0
+
 
 @dataclass(frozen=True, kw_only=True)
 class ForsyningOnlineSensorDescription(SensorEntityDescription):
