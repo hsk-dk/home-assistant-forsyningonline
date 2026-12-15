@@ -23,10 +23,12 @@ from .api import (
 )
 from .const import (
     CONF_BACKFILL_DAYS,
+    CONF_CALIBRATE,
     CONF_PAGE_ID,
     CONF_PRICE,
     CONF_UPDATE_INTERVAL,
     DEFAULT_BACKFILL_DAYS,
+    DEFAULT_CALIBRATE,
     DEFAULT_PAGE_ID,
     DEFAULT_PRICE,
     DEFAULT_UPDATE_INTERVAL,
@@ -183,6 +185,10 @@ class ForsyningOnlineOptionsFlow(OptionsFlow):
                         CONF_PRICE,
                         default=options.get(CONF_PRICE, DEFAULT_PRICE),
                     ): vol.All(vol.Coerce(float), vol.Range(min=0, max=1000)),
+                    vol.Required(
+                        CONF_CALIBRATE,
+                        default=options.get(CONF_CALIBRATE, DEFAULT_CALIBRATE),
+                    ): bool,
                     vol.Required(
                         CONF_PAGE_ID,
                         default=options.get(CONF_PAGE_ID, DEFAULT_PAGE_ID),

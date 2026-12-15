@@ -43,6 +43,7 @@
         "data": {
           "update_interval_minutes": "Update interval (minutes)",
           "price_per_m3": "Price per m³ incl. VAT (0 = no cost statistic)",
+          "calibrate_to_day_totals": "Scale hourly values to the portal's day totals",
           "page_id": "Portal page id (only change if the portal stops working)"
         }
       }

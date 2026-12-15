@@ -35,10 +35,12 @@ from .api import (
 )
 from .const import (
     CONF_BACKFILL_DAYS,
+    CONF_CALIBRATE,
     CONF_PRICE,
     CONF_UPDATE_INTERVAL,
     COST_STATISTIC_ID_SUFFIX,
     DEFAULT_BACKFILL_DAYS,
+    DEFAULT_CALIBRATE,
     DEFAULT_PRICE,
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
@@ -56,6 +58,14 @@ CHUNK_DAYS = 7
 # manual-reading total at 00:00, so only they get it filtered out; a big value
 # on a recent day is real usage and must not be hidden.
 PLACEHOLDER_MIN_AGE_DAYS = 3
+# Days older than this get their hourly values scaled to the portal's day total
+# (newer days may still wait for late-delivered hours). Every update re-reads
+# the days back to this age, so each day is calibrated once it is old enough.
+CALIBRATION_MIN_AGE_DAYS = 3
+# A day total further from the hourly sum than this factor is not trusted (the
+# portal's day view can hold an estimate the hourly view does not), so that
+# day keeps its raw hourly values.
+CALIBRATION_MAX_RATIO = 1.5
 # How far back to look for the cumulative sum an import continues from.
 SUM_LOOKBACK = timedelta(days=30)
 # An hour counts as delivered late when it was still 0 at the previous update
@@ -127,6 +137,26 @@ def _hour_deltas(
                 continue
             deltas[start] = value
     return sorted(deltas.items())
+
+
+def _calibrate_day(
+    series: list[tuple[int, float]], day_total: float | None
+) -> list[tuple[int, float]]:
+    """Scale one day's hourly values so they add up to the portal's day total.
+
+    The hourly profile is kept as the distribution key. The series is returned
+    unchanged without a usable day total, without any usage in it, or when the
+    two differ by more than ``CALIBRATION_MAX_RATIO``.
+    """
+    if day_total is None or day_total <= 0:
+        return series
+    hourly = sum(value for _, value in series)
+    if hourly <= 0:
+        return series
+    ratio = day_total / hourly
+    if ratio > CALIBRATION_MAX_RATIO or ratio < 1 / CALIBRATION_MAX_RATIO:
+        return series
+    return [(hour, value * ratio) for hour, value in series]
 
 
 def _trailing_zero_hours(
@@ -350,6 +380,9 @@ class ForsyningOnlineCoordinator(DataUpdateCoordinator[UsageData]):
                 return float(total)
         return 0.0
 
+    def _calibrate(self) -> bool:
+        return bool(self._entry.options.get(CONF_CALIBRATE, DEFAULT_CALIBRATE))
+
     def _price(self) -> float:
         try:
             return max(0.0, float(self._entry.options.get(CONF_PRICE, DEFAULT_PRICE)))
@@ -492,6 +525,8 @@ class ForsyningOnlineCoordinator(DataUpdateCoordinator[UsageData]):
         yesterday = today - timedelta(days=1)
 
         price = self._price()
+        calibrate = self._calibrate()
+        month_totals: dict[tuple[int, int], dict[int, float] | None] = {}
         backfilled: dict[datetime, float] = {}
         if price > 0:
             backfilled = await self._backfill_cost(price)
@@ -507,7 +542,8 @@ class ForsyningOnlineCoordinator(DataUpdateCoordinator[UsageData]):
             start_day = today - timedelta(days=max(backfill, 1))
         else:
             start_day = min(
-                dt_util.as_local(last_hour_imported).date() - timedelta(days=1),
+                dt_util.as_local(last_hour_imported).date()
+                - timedelta(days=1 + (CALIBRATION_MIN_AGE_DAYS if calibrate else 0)),
                 yesterday,
             )
 
@@ -530,6 +566,13 @@ class ForsyningOnlineCoordinator(DataUpdateCoordinator[UsageData]):
                     except ForsyningOnlineNoDataError as err:
                         # Normal just after midnight, or before the meter existed.
                         _LOGGER.debug("No hourly data for %s: %s", day, err)
+                    if calibrate and day in per_day and (
+                        day < today - timedelta(days=CALIBRATION_MIN_AGE_DAYS)
+                    ):
+                        per_day[day] = _calibrate_day(
+                            per_day[day],
+                            await self._day_total(day, month_totals),
+                        )
                     if len(days) > 3 and day != today:
                         await asyncio.sleep(0.3)  # gentle during backfill
 
@@ -608,6 +651,24 @@ class ForsyningOnlineCoordinator(DataUpdateCoordinator[UsageData]):
             last_late_delivery=self._last_late[0] if self._last_late else None,
             late_hours=self._last_late[1] if self._last_late else None,
         )
+
+    async def _day_total(
+        self,
+        day: date,
+        cache: dict[tuple[int, int], dict[int, float] | None],
+    ) -> float | None:
+        """The portal's day-view total for ``day`` (None when it is unavailable)."""
+        key = (day.year, day.month)
+        if key not in cache:
+            try:
+                cache[key] = await self._client.async_get_month_days(day)
+            except ForsyningOnlineAuthError:
+                raise
+            except ForsyningOnlineError as err:
+                _LOGGER.debug("No day totals for %s-%02d: %s", *key, err)
+                cache[key] = None
+        totals = cache[key]
+        return None if totals is None else totals.get(day.day)
 
     def _track_delivery(
         self,
