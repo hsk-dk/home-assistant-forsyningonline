@@ -31,10 +31,12 @@ from custom_components.forsyningonline.api import (
 )
 from custom_components.forsyningonline.const import (
     CONF_BACKFILL_DAYS,
+    CONF_CALIBRATE,
     DOMAIN,
 )
 from custom_components.forsyningonline.coordinator import (
     ForsyningOnlineCoordinator,
+    _calibrate_day,
     _hour_deltas,
 )
 
@@ -51,6 +53,9 @@ class FakeClient:
         self.drop_flags = {}
 
     async def async_get_month_days(self, day):
+        error = getattr(self, "month_error", None)
+        if error is not None:
+            raise error
         return getattr(self, "month_totals", {})
 
     async def async_get_years(self, first_year):
@@ -502,3 +507,107 @@ async def test_compare_totals_for_an_earlier_month_has_no_hourly_data(setup):
     assert result["days_compared"] == 0
     assert result["hourly_as_share_of_day_view"] is None
     assert result["rows"][0]["day_view"] == 0.4
+
+
+# -- scaling the hourly values to the portal's day totals (#19) ---------------
+
+
+def test_calibrating_keeps_the_hourly_profile_and_hits_the_day_total():
+    series = [(8, 1.0), (9, 3.0), (10, 0.0)]
+    scaled = _calibrate_day(series, 4.4)
+    assert [h for h, _ in scaled] == [8, 9, 10]
+    assert [v for _, v in scaled] == pytest.approx([1.1, 3.3, 0.0])
+    assert sum(v for _, v in scaled) == pytest.approx(4.4)
+
+
+@pytest.mark.parametrize("total", [None, 0, -1.0])
+def test_calibrating_needs_a_usable_day_total(total):
+    series = [(8, 1.0), (9, 3.0)]
+    assert _calibrate_day(series, total) == series
+
+
+def test_calibrating_leaves_a_day_without_usage_alone():
+    series = [(8, 0.0), (9, 0.0)]
+    assert _calibrate_day(series, 2.0) == series
+
+
+def test_a_day_total_far_from_the_hourly_sum_is_not_trusted():
+    series = [(8, 1.0), (9, 1.0)]
+    assert _calibrate_day(series, 20.0) == series  # an estimate, not usage
+    assert _calibrate_day(series, 0.5) == series
+
+
+OLD = date(2026, 11, 16)  # more than three days before the 22nd
+RECENT = date(2026, 11, 20)
+
+
+async def test_old_days_are_scaled_to_the_portal_day_total(setup, hass):
+    coordinator, client = setup(
+        {OLD: [(8, 1.0), (9, 1.0)], RECENT: [(8, 1.0), (9, 1.0)]}, backfill_days=6
+    )
+    client.month_totals = {OLD.day: 2.4, RECENT.day: 2.4}
+    await coordinator._async_update_data()
+
+    sums = await _sums(hass)
+    assert sums[datetime(2026, 11, 16, 7, tzinfo=UTC)] == pytest.approx(1.2)
+    assert sums[datetime(2026, 11, 16, 8, tzinfo=UTC)] == pytest.approx(2.4)
+    # The recent day may still be waiting for late hours: left as delivered.
+    assert sums[datetime(2026, 11, 20, 8, tzinfo=UTC)] == pytest.approx(4.4)
+
+
+async def test_calibration_can_be_switched_off(setup, hass):
+    coordinator, client = setup(
+        {OLD: [(8, 1.0), (9, 1.0)]}, backfill_days=6, options={CONF_CALIBRATE: False}
+    )
+    client.month_totals = {OLD.day: 2.4}
+    await coordinator._async_update_data()
+
+    sums = await _sums(hass)
+    assert sums[datetime(2026, 11, 16, 8, tzinfo=UTC)] == pytest.approx(2.0)
+
+
+async def test_missing_day_totals_leave_the_hourly_values_alone(setup, hass):
+    coordinator, client = setup({OLD: [(8, 1.0), (9, 1.0)]}, backfill_days=6)
+    client.month_error = ForsyningOnlineNoDataError("no day view")
+    await coordinator._async_update_data()
+
+    sums = await _sums(hass)
+    assert sums[datetime(2026, 11, 16, 8, tzinfo=UTC)] == pytest.approx(2.0)
+
+
+async def test_rejected_login_while_reading_day_totals_starts_reauth(setup):
+    coordinator, client = setup({OLD: [(8, 1.0)]}, backfill_days=6)
+    client.month_error = ForsyningOnlineAuthError("rejected")
+    with pytest.raises(ConfigEntryAuthFailed):
+        await coordinator._async_update_data()
+
+
+async def test_the_cost_statistic_follows_the_scaled_values(setup, hass):
+    coordinator, client = setup(
+        {OLD: [(8, 1.0), (9, 1.0)]}, backfill_days=6, options={"price_per_m3": 10.0}
+    )
+    client.month_totals = {OLD.day: 2.4}
+    await coordinator._async_update_data()
+
+    costs = await _stat_sums(hass, f"{DOMAIN}:water_cost")
+    assert costs[datetime(2026, 11, 16, 8, tzinfo=UTC)] == pytest.approx(24.0)
+
+
+async def test_later_updates_reread_days_until_they_are_old_enough(
+    setup, hass, freezer
+):
+    """A day is calibrated once it is three days old, so it must be re-read."""
+    day = date(2026, 11, 19)
+    coordinator, client = setup({day: [(8, 1.0), (9, 1.0)]}, backfill_days=3)
+    client.month_totals = {day.day: 2.4}
+    await coordinator._async_update_data()
+    await async_wait_recording_done(hass)
+    assert (await _sums(hass))[datetime(2026, 11, 19, 8, tzinfo=UTC)] == pytest.approx(2.0)
+
+    freezer.move_to("2026-11-23 12:30:00+00:00")  # the 19th is now old enough
+    client.data[date(2026, 11, 22)] = [(8, 1.0)]
+    await coordinator._async_update_data()
+
+    sums = await _sums(hass)
+    assert sums[datetime(2026, 11, 19, 8, tzinfo=UTC)] == pytest.approx(2.4)
+    assert sums[datetime(2026, 11, 22, 7, tzinfo=UTC)] == pytest.approx(3.4)

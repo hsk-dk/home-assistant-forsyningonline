@@ -84,6 +84,24 @@ value at 00:00 is real usage (a leak, say) and is kept. The import runs in the b
 imported period are replaced, and the cost statistic is rebuilt when a price
 is set. Note that the rebuilt period is priced at the *current* price.
 
+## Hourly values and the portal's day totals
+
+The portal's hourly values add up to only about 87–90 % of its own day, month
+and year views, which agree with each other and with the yearly settlement (for
+2025 the settlement said 127 m³, the year view 126.935 m³ and the hourly values
+about 110 m³). The hourly values are therefore scaled: for every day that is
+more than three days old, the hours are multiplied by the same factor so that
+they add up to the portal's day total, and the hourly profile is kept. The
+cost statistic follows. Newer days are left as delivered, because late hours
+may still arrive; each update re-reads the days back to the calibration age, so
+a day is scaled once it is old enough. A day whose total differs more than 50 %
+from its hourly sum is not scaled (the day view can hold an estimate), and
+neither is a day without usage or without a day total.
+
+Turn **Scale hourly values to the portal's day totals** off in Options to keep
+the raw hourly values. Run **Import history** after changing the setting or
+after updating the integration to rewrite the older days.
+
 ## Changing the login
 
 To change the username or password without losing the imported history, use
