@@ -288,3 +288,50 @@ def test_month_days_without_a_day_chart_is_no_data():
             await client.async_get_month_days(date(2026, 11, 22))
 
     _sync(_run("good", scenario))
+
+
+# -- a locked record at login is not a wrong password --------------------------
+
+LOCKED = "The operation could not complete because a record was locked by another user. Please retry the activity."
+
+
+def _client_answering(monkeypatch, answers):
+    monkeypatch.setattr(api, "_LOGIN_RETRY_DELAY", 0)
+    client = api.ForsyningOnlineClient(None, "u", "p")
+    seen = []
+
+    async def request(method, path, **kwargs):
+        if path == "/auth/token":
+            seen.append(path)
+            return answers[min(len(seen), len(answers)) - 1]
+        return 200, "[]"
+
+    async def select_location():
+        return None
+
+    monkeypatch.setattr(client, "_request", request)
+    monkeypatch.setattr(client, "_select_location", select_location)
+    return client, seen
+
+
+def test_a_locked_record_at_login_is_retried_and_succeeds(monkeypatch):
+    client, seen = _client_answering(
+        monkeypatch, [(400, LOCKED), (200, '{"token": "t"}')]
+    )
+    _sync(client.async_login())
+    assert len(seen) == 2
+
+
+def test_a_login_that_stays_locked_is_not_an_auth_error(monkeypatch):
+    client, seen = _client_answering(monkeypatch, [(400, LOCKED)])
+    with pytest.raises(api.ForsyningOnlineError) as err:
+        _sync(client.async_login())
+    assert not isinstance(err.value, api.ForsyningOnlineAuthError)
+    assert len(seen) == 3
+
+
+def test_a_plain_400_at_login_is_still_a_rejected_login(monkeypatch):
+    client, seen = _client_answering(monkeypatch, [(400, "Invalid credentials")])
+    with pytest.raises(api.ForsyningOnlineAuthError):
+        _sync(client.async_login())
+    assert len(seen) == 1
