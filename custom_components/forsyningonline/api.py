@@ -30,6 +30,21 @@ _TIMEOUT = aiohttp.ClientTimeout(total=30)
 _TOKEN_LIFETIME = 14 * 60
 
 
+# The portal sometimes answers a login with HTTP 400 "a record was locked by
+# another user, please retry" (seen at night). That is its own trouble, not a
+# wrong password, so it is retried a few times and then reported as a plain
+# communication error (the next update tries again) and never as a rejected login.
+_LOGIN_ATTEMPTS = 3
+_LOGIN_RETRY_DELAY = 5.0  # seconds
+
+
+def _is_transient_login_failure(status: int, text: str) -> bool:
+    if status in (500, 502, 503, 504):
+        return True
+    lowered = text.lower()
+    return status == 400 and ("locked" in lowered or "retry" in lowered)
+
+
 def _monotonic() -> float:
     """Clock for token expiry (a function so tests can move it)."""
     return time.monotonic()
@@ -137,13 +152,22 @@ class ForsyningOnlineClient:
     async def async_login(self) -> None:
         """Log in, then select the consumption location like the web app."""
         self._token = None
-        status, text = await self._request(
-            "POST",
-            "/auth/token",
-            body={"username": self._username, "password": self._password},
-            authed=False,
-            what="login",
-        )
+        for attempt in range(_LOGIN_ATTEMPTS):
+            status, text = await self._request(
+                "POST",
+                "/auth/token",
+                body={"username": self._username, "password": self._password},
+                authed=False,
+                what="login",
+            )
+            if not _is_transient_login_failure(status, text):
+                break
+            if attempt < _LOGIN_ATTEMPTS - 1:
+                await asyncio.sleep(_LOGIN_RETRY_DELAY)
+        else:
+            raise ForsyningOnlineError(
+                f"Login temporarily unavailable (HTTP {status}); will try again"
+            )
         if status in (400, 401, 403):
             raise ForsyningOnlineAuthError(f"Login rejected (HTTP {status})")
         if status != 200:
