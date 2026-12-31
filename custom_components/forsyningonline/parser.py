@@ -2,8 +2,9 @@
 
 The portal answers with a server-driven UI description. The hourly values are
 in a chart element (``elementType`` 6) whose ``data`` is a list of
-``{"name": "HH:MM", "value": 0.002}`` items. This module is deliberately free
-of Home Assistant imports so it can be tested on its own.
+``{"name": "HH:MM", "value": 0.002}`` items. Some suppliers name the
+hour ``"HH:MM - HH:MM"``. This module is deliberately free of Home Assistant
+imports so it can be tested on its own.
 """
 
 from __future__ import annotations
@@ -12,7 +13,11 @@ import json
 import re
 from typing import Any
 
-_HOUR_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
+# Some suppliers label the hour "13:00", others "13:00 - 14:00". The first time is
+# the hour the value belongs to; the second only has to be a time of day.
+_HOUR_RE = re.compile(
+    r"^(\d{1,2}):(\d{2})(?:\s*-\s*(?:(?:[01]?\d|2[0-3]):[0-5]\d|24:00))?$"
+)
 
 # Before the remote-reading meter went live the portal shows one large value at
 # 00:00 on every day (the consumption between two manual readings, 137 m3 and

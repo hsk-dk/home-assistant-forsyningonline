@@ -107,6 +107,55 @@ def test_series_keeps_order_and_repeated_hours():
     assert parser.parse_hourly_series(payload) == [(1, 1.0), (2, 2.0), (2, 3.0), (3, 4.0)]
 
 
+def _range_label(hour):
+    return f"{hour:02d}:00 - {(hour + 1) % 24:02d}:00"
+
+
+def test_range_labels_give_the_same_hours_as_single_times():
+    payload = json.loads(_response())
+    data = payload["sections"][1]["content"][0]["data"]
+    for hour, item in enumerate(data):
+        item["name"] = _range_label(hour)
+    assert data[0]["name"] == "00:00 - 01:00"
+    assert data[23]["name"] == "23:00 - 00:00"
+    data[23]["value"] = 0.004
+
+    expected = [*HOURS[:23], 0.004]
+    assert parser.parse_hourly_series(payload) == list(enumerate(expected))
+    chart = parser.describe_structure(payload)["charts"][0]
+    assert chart["name_kind"] == "hour"
+
+
+def test_range_labels_keep_the_order_and_the_repeated_hour():
+    """The day clocks go back, the portal may list 02:00 twice."""
+    hours = [1, 2, 2, 3]
+    data = [{"name": _range_label(h), "value": i} for i, h in enumerate(hours)]
+    series = parser.parse_hourly_series({"elementType": 6, "data": data})
+    assert series == [(1, 0.0), (2, 1.0), (2, 2.0), (3, 3.0)]
+
+
+@pytest.mark.parametrize(
+    ("label", "hour"),
+    [
+        ("23:00 - 24:00", 23),
+        ("01:00 - 03:00", 1),  # one hour, on the day clocks go forward
+    ],
+)
+def test_range_labels_with_a_less_common_end(label, hour):
+    payload = {"elementType": 6, "data": [{"name": label, "value": 1}]}
+    assert parser.parse_hourly(payload) == {hour: 1.0}
+
+
+@pytest.mark.parametrize(
+    "label",
+    ["00:00 -", "- 01:00", "00 - 01", "00:00 - 01:00 - 02:00", "24:00 - 01:00",
+     "00:00 - 99:99", "00:00 - 25:00", "00:00 - 24:01", "00:00 - 01:60"],
+)
+def test_malformed_range_labels_are_not_hours(label):
+    with pytest.raises(parser.ParseError):
+        parser.parse_hourly({"elementType": 6, "data": [{"name": label, "value": 1}]})
+
+
 def test_chart_without_hours_is_a_parse_error():
     with pytest.raises(parser.ParseError):
         parser.parse_hourly({"elementType": 6, "data": []})

@@ -215,8 +215,9 @@ The portal's API is reverse-engineered and undocumented.
      `relationId`
   5. Page calls (server-driven UI JSON, the default page id is in `const.py`).
 - Hourly data lives in a chart element (`elementType == 6`). Names are
-  `"HH:MM"` and values may use a Danish decimal comma (`"0,026"`). Parsing is
-  in `parser.py`, which imports nothing from Home Assistant.
+  `"HH:MM"` or `"HH:MM - HH:MM"`, depending on the supplier, and values may use
+  a Danish decimal comma (`"0,026"`). Parsing is in `parser.py`, which imports
+  nothing from Home Assistant.
 - `api.py` only logs the status and at most 200 characters of error text,
   never the request body. On 401/403 it logs in again once.
 
